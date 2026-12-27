@@ -19,6 +19,8 @@
   `READY` from before. If you copied it, copy `_command()` too; the
   [instrument guide](https://dnicotra.github.io/labfsm/guides/instruments/#readings-from-before-the-command)
   explains.
+- Fixed in the HV ramp example: a ramp started right after a trip could trip again on the current
+  read during the spark. Voltage and current are now read together, with `@reads`.
 - Fixed: a machine restarted with another version of its class kept its old description (states,
   events, parameters) in the processes that watched it.
 - Fixed: logs named a condition on a related machine's parameter, or on `count()`, without its
