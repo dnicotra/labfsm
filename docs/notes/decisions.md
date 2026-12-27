@@ -383,3 +383,24 @@ children makes an argument known, not required. When the class cannot tell all t
 Checking is strict by default, although it refuses calls that used to pass: an unknown argument
 is nearly always a typo, and the sender should hear of it. Rules send no arguments, so a rule on
 an event that needs one could never fire: the class is refused.
+
+## D26 — conditions explain themselves, and wrong names are errors
+
+A rule that does not fire is silent by nature, and so was one that could never fire: with
+`psu.is_("falt")` a fault of the supply went unnoticed.
+
+**Names.** A relationship names its machine by a string, and that machine's class may not be
+importable here, so names cannot be checked when the class is defined. They are checked against
+the description in the related machine's snapshot (`MachineMeta`), whenever one arrives. A wrong
+name is logged as an error and does not stop the machine: the process may be controlling hardware,
+and the other side may be the one with the wrong version. The condition's value does not change
+either. For a `Children` group a name is wrong only if no member has it, since a group may mix
+classes, and it is judged once every member is described or DEAD. Because descriptions now
+matter to rules, a proxy asks for a new one whenever the machine's epoch changes.
+
+**Why.** Only the owner side can answer: what counts is what *it* sees of the other machines, not
+what the client sees. So `why` is a request to the machine, on a subject of its own rather than a
+control action: a command waits in line and obeys ownership, and the question is most useful
+while a command hangs. Each predicate describes what decides it (`Predicate.detail`), next to the
+code that evaluates it, so that the two do not drift apart. Guards that are plain functions are
+not looked into: the library alone knows how to call them; the verdict uses the library's answer.

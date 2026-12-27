@@ -21,7 +21,7 @@ reason (`TransitionNotAllowed`, `NotOwner`, `ArgumentRejected`, `SettingRejected
 | command | does |
 |---|---|
 | [`run`](#labfsm-run) | host the machines of a file |
-| [`tree`](#labfsm-tree), [`get`](#labfsm-get), [`watch`](#labfsm-watch) | look at the machines |
+| [`tree`](#labfsm-tree), [`get`](#labfsm-get), [`why`](#labfsm-why), [`watch`](#labfsm-watch) | look at the machines |
 | [`send`](#labfsm-send), [`abort`](#labfsm-abort), [`set`](#labfsm-set) | command them |
 | [`take`, `release`](#labfsm-take-labfsm-release), [`exclude`, `include`](#labfsm-exclude-labfsm-include), [`manual`](#labfsm-manual) | share and partition the tree |
 | [`diagram`](#labfsm-diagram) | draw them |
@@ -99,6 +99,34 @@ allowed ones that a rule fires (`--json` lists both in `allowed_events`). An eve
 (`--json` describes those of every event in `event_args`). A value whose quality is not `ok` is followed by `[error]`, `[inactive]` or `[stale]`. Large lists are
 abbreviated (`<list 1000x1000>`). Events marked `.interrupts()` are listed as
 `ramp_down (interrupts)`.
+
+## `labfsm why`
+
+Why an event happens or does not, as the machine itself sees it now.
+
+```console
+$ labfsm why MACHINE [EVENT] [--json] [--timeout 5]
+$ labfsm why LAB::Measurement to_error
+LAB::Measurement  ready
+to_error (automatic): does not fire: its condition is false
+  rule in ready, running:
+    false    any of
+      false    psu.is_('fault')  (PSU::PowerSupply is on)
+      false    chiller.is_dead()  (TEMP::Chiller is cooling)
+      false    chans.any('tripped')  (on: HV::ch00, HV::ch01, HV::ch02, HV::ch03)
+$ labfsm why LAB::Measurement start
+LAB::Measurement  ready
+start: refused if sent now, by a guard
+  guards of ready -> running:
+    false    chiller.is_('stable')  (TEMP::Chiller is cooling)
+```
+
+Without `EVENT` it explains every event that a [rule](../guides/rules.md) fires. A condition is
+`true`, `false` or `unknown` ([stale information](../guides/rules.md#stale-information)); a rule
+fires only on `true`. Guards that are functions of the machine are listed as `unknown`: only
+predicates can be looked into, but the first line takes them into account. It says nothing of
+ownership or of an event's arguments. It changes nothing, and answers even while the machine runs
+a long command. From Python: `await handle.why("to_error")`.
 
 ## `labfsm send`
 

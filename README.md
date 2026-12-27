@@ -174,6 +174,11 @@ The full documentation is at **<https://dnicotra.github.io/labfsm/>**:
 | [`examples/ramp`](https://github.com/dnicotra/labfsm/blob/main/examples/ramp/hv_ramp.py) | a long ramp that a trip, `ramp_down` or `abort` interrupts |
 | [`examples/crate`](https://github.com/dnicotra/labfsm/blob/main/examples/crate/crate.py) | 16 HV channels coordinated with `Children` |
 | [`examples/instrument`](https://github.com/dnicotra/labfsm/blob/main/examples/instrument/bench_psu.py) | a SCPI instrument on a serial port |
+| [`examples/stage`](https://github.com/dnicotra/labfsm/blob/main/examples/stage/linear_stage.py) | a motorised stage behind a vendor library |
+| [`examples/serial_bus`](https://github.com/dnicotra/labfsm/blob/main/examples/serial_bus/heaters.py) | several instruments sharing one serial line |
+| [`examples/stream`](https://github.com/dnicotra/labfsm/blob/main/examples/stream/flow_meter.py) | an instrument that sends data without being asked |
+| [`examples/webapi`](https://github.com/dnicotra/labfsm/blob/main/examples/webapi/outlet.py) | a device with a web API that people also use by hand |
+| [`examples/program`](https://github.com/dnicotra/labfsm/blob/main/examples/program/job.py) | a command-line program: start, progress, exit code, stop |
 | [`examples/daq`](https://github.com/dnicotra/labfsm/blob/main/examples/daq/daq_machine.py) | wrapping a separate DAQ process; one status call read into four parameters |
 | [`examples/lab`](https://github.com/dnicotra/labfsm/blob/main/examples/lab/lab.py) | everything together, with a synoptic UI |
 

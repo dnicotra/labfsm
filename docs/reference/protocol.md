@@ -14,6 +14,7 @@ between versions.
 | `fsm.<domain>._rpc.<name>.cmd` | request/reply | `CommandMsg` → `CommandReply` |
 | `fsm.<domain>._rpc.<name>.snapshot` | request/reply | `SnapshotRequest` → `SnapshotReply` |
 | `fsm.<domain>._rpc.<name>.param` | request/reply | `ParamRequest` → `ParamReply` |
+| `fsm.<domain>._rpc.<name>.why` | request/reply | `WhyRequest` → `WhyReply` |
 | KV bucket `fsm_owners`: `owner.<domain>.<name>` | JetStream KV | `Lease` (with an expiry) |
 | KV bucket `fsm_owners`: `parent.<domain>.<name>` | JetStream KV | `ParentLink` |
 
@@ -55,6 +56,11 @@ at once with "no responders" instead of timing out.
     `error`, `omitted`), `seq`, `epoch`, owner, flags, and the machine's static description
     (`MachineMeta`: states, transitions, events and their arguments (`event_args`), automatic and interrupting events,
     children, peers, parameter metadata, panel layout).
+
+`WhyReply`
+:   `state`, and for each event asked about (`EventReport`) its `verdict`, whether it is
+    `enabled`, and its rules and guards, each condition as a tree of `Finding`s (`text`,
+    `value`, `detail`, `parts`). Not a command: it does not wait in line.
 
 `Heartbeat`
 :   `domain`, `machines` (the names it hosts), `interval`, `epoch`, `host`.

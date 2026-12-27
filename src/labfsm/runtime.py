@@ -42,6 +42,7 @@ from .errors import (
     TransitionNotAllowed,
     TransportError,
 )
+from .explain import explain, name_problems
 from .machine import (
     DistributedStateMachine,
     MachineSpec,
@@ -65,6 +66,7 @@ from .messages import (
     SnapshotReply,
     SnapshotRequest,
     StateMsg,
+    WhyRequest,
     decode,
     dispose_value,
     encode,
@@ -235,6 +237,10 @@ class MachineHost:
         self.rules = RuleEngine(self.cls.fsm_rules)
         self.last_rule_error: str | None = None
         self.rule_errors: list[str] = []
+        self.rule_failures: dict[str, str] = {}
+        """Error of each automatic event whose last firing failed."""
+        self.name_problems: list[str] = []
+        """States and parameters that rules or guards name and no related machine has."""
         self.local_log: collections.deque[LogRecord] = collections.deque(maxlen=500)
         self._commands: collections.deque[_Job] = collections.deque()
         self._urgent: collections.deque[_Job] = collections.deque()
@@ -297,6 +303,7 @@ class MachineHost:
         self._subs.append(await t.serve(rpc_subject(self.name, "cmd"), self._on_command))
         self._subs.append(await t.serve(rpc_subject(self.name, "snapshot"), self._on_snapshot))
         self._subs.append(await t.serve(rpc_subject(self.name, "param"), self._on_param))
+        self._subs.append(await t.serve(rpc_subject(self.name, "why"), self._on_why))
         loop = asyncio.get_running_loop()
         self._tasks.append(loop.create_task(self._worker(), name=f"fsm-worker-{self.name}"))
         self._tasks.append(loop.create_task(self._drain_outbox(), name=f"fsm-out-{self.name}"))
@@ -317,6 +324,7 @@ class MachineHost:
                 self._related.append(remote)
                 if rel.kind != "peer":
                     self.runtime.announce_parent(n, self.name)
+        self._check_names()  # of the machines that were tracked already
         self.request_evaluate()
 
     async def shut_down(self, timeout: float) -> None:
@@ -751,6 +759,9 @@ class MachineHost:
             pv = self.param_value(req.param)
         return encode(ParamReply(param=req.param, value=pv, seq=self.seq, epoch=self.runtime.epoch))
 
+    async def _on_why(self, subject: str, data: bytes) -> bytes:
+        return encode(await explain(self, decode(WhyRequest, data).event))
+
     # -- commands -----------------------------------------------------------------------
 
     async def _on_command(self, subject: str, data: bytes) -> bytes:
@@ -817,7 +828,19 @@ class MachineHost:
             self._wake.set()
 
     def _on_related_change(self, remote: RemoteMachine, kind: str) -> None:
+        if kind in ("resync", "dead"):  # its description may be new, or never come
+            self._check_names()
         self.request_evaluate()
+
+    def _check_names(self) -> None:
+        """Report the rules and guards that name a state or parameter that the related
+        machine does not have: they never fire (or always do), and nothing else tells."""
+        assert self.machine is not None
+        problems = name_problems(self.machine)
+        for problem in problems:
+            if problem not in self.name_problems:
+                self.log("error", problem)
+        self.name_problems = problems
 
     @property
     def busy(self) -> bool:
@@ -1082,7 +1105,7 @@ class MachineHost:
         if self.rules_halted:
             return None
         assert self.machine is not None
-        current = self._active_for_rules()
+        current = self.active_for_rules()
         enabled: set[str] | None = None
         for rule in self.rules.rules:
             if not rule.interrupt or not (rule.sources & current):
@@ -1145,6 +1168,7 @@ class MachineHost:
 
         async def fire(rule: Rule) -> bool:
             before, count = self.active, self._transition_count
+            self.rule_failures.pop(rule.event, None)
             fired = f"rule fired {rule.event!r} ({rule.predicate.describe()})"
             try:
                 await self._send_local(rule.event)
@@ -1154,9 +1178,9 @@ class MachineHost:
                     self.log("info", fired)
                     self._log_queued_failure(err, f"automatic {rule.event!r}")
                 elif refused_event(self.machine, err) is None:  # else a guard refused it
-                    self.log(
-                        "error", f"automatic {rule.event!r} failed: {type(err).__name__}: {err}"
-                    )
+                    failure = f"{type(err).__name__}: {err}"
+                    self.rule_failures[rule.event] = failure
+                    self.log("error", f"automatic {rule.event!r} failed: {failure}")
                 # a callback may fail after the transition: it counts for the loop limit
                 return self._transition_count != count or self.active != before
             self.log("info", fired)
@@ -1164,7 +1188,7 @@ class MachineHost:
             return True
 
         try:
-            await self.rules.run(self.machine, self._active_for_rules, fire, self.name)
+            await self.rules.run(self.machine, self.active_for_rules, fire, self.name)
         except RuleLoopError as err:
             self.rules_halted = True
             self.log("error", "automatic transitions halted until the next command")
@@ -1256,7 +1280,7 @@ class MachineHost:
             return None
         return coerced
 
-    def _active_for_rules(self) -> set[str]:
+    def active_for_rules(self) -> set[str]:
         """The active states, once the parameters not polled in them are marked inactive."""
         self.sync_polling()
         return self.active
@@ -1560,6 +1584,22 @@ def short_repr(value: Any, limit: int = 80) -> str:
         return f"<{type(value).__name__} {shape}>"
     text = repr(value)
     return text if len(text) <= limit else text[: limit - 3] + "..."
+
+
+def format_value(value: Any, unit: str | None) -> str:
+    """A parameter's value with its unit, for people: ``1.2 A``, ``<list 1000x1000>``.
+
+    Args:
+        value: Any value.
+        unit: Its unit, if any.
+    """
+    if isinstance(value, list | tuple | dict):
+        return short_repr(value)
+    if isinstance(value, float):
+        text = f"{value:.6g}"
+    else:
+        text = repr(value) if isinstance(value, str) else str(value)
+    return f"{text} {unit}" if unit else text
 
 
 def _error_type(err: Exception) -> str:

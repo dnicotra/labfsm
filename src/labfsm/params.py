@@ -167,7 +167,6 @@ class Param(ParamPredicates, Generic[T]):
         self.deadband = deadband
         self.default = default
         self.name = ""
-        self.label = ""
         self._adapter: TypeAdapter[Any] = TypeAdapter(type_)
         self._chunk_adapter: TypeAdapter[Any] | None = None
 
@@ -179,7 +178,6 @@ class Param(ParamPredicates, Generic[T]):
             name: The attribute name.
         """
         self.name = name
-        self.label = name
 
     def __get__(self, instance: Any, owner: type | None = None) -> Any:
         """The current value on a machine, or the parameter itself on the class.

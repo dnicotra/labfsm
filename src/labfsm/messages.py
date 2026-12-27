@@ -353,6 +353,70 @@ class SnapshotReply(BaseModel):
     meta: MachineMeta | None = None
 
 
+class Finding(BaseModel):
+    """Why a condition is true, false or unknown, for ``labfsm why``."""
+
+    text: str
+    """The condition as written: ``psu.is_('fault')``."""
+    value: bool | None = None
+    """``None``: unknown."""
+    detail: str = ""
+    """What decides it: ``PSU::PowerSupply is on``."""
+    op: Literal["any", "all", "not"] | None = None
+    """How ``parts`` combine (``|``, ``&``, ``~``); ``None`` for a single condition."""
+    parts: list[Finding] = Field(default_factory=list)
+
+
+class RuleReport(BaseModel):
+    """A ``.when()`` rule of an event, evaluated."""
+
+    sources: list[str]
+    active: bool
+    """Whether the machine is in one of ``sources``."""
+    condition: Finding
+
+
+class TransitionReport(BaseModel):
+    """A transition of an event and its guards, evaluated."""
+
+    source: str
+    target: str
+    active: bool
+    """Whether the machine is in ``source``."""
+    guards: list[Finding] = Field(default_factory=list)
+
+
+class EventReport(BaseModel):
+    """Why an event happens, or does not, in the machine's current situation."""
+
+    event: str
+    automatic: bool
+    """Whether a rule fires it."""
+    enabled: bool
+    """Whether it would happen now: fired by its rule, or, where it has none, if sent."""
+    verdict: str
+    """The same in words, with the reason."""
+    rules: list[RuleReport] = Field(default_factory=list)
+    transitions: list[TransitionReport] = Field(default_factory=list)
+
+
+class WhyRequest(BaseModel):
+    """Ask a machine why an event happens or does not (``None``: every automatic one)."""
+
+    machine: str
+    event: str | None = None
+
+
+class WhyReply(BaseModel):
+    """Reply to a :class:`WhyRequest`."""
+
+    machine: str
+    state: str
+    events: list[EventReport] = Field(default_factory=list)
+    error: str | None = None
+    """Set when the question makes no sense (no such event)."""
+
+
 class Heartbeat(BaseModel):
     """Published by every domain runtime every ``interval`` seconds."""
 

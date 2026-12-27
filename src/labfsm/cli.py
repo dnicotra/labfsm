@@ -292,18 +292,6 @@ def _client(bus: str, user: str | None, fn: Any) -> Any:
         raise
 
 
-def _fmt_value(value: Any, unit: str | None) -> str:
-    from .runtime import short_repr
-
-    if isinstance(value, list | tuple | dict):
-        return short_repr(value)
-    if isinstance(value, float):
-        text = f"{value:.6g}"
-    else:
-        text = repr(value) if isinstance(value, str) else str(value)
-    return f"{text} {unit}" if unit else text
-
-
 @app.command("tree")
 def tree_cmd(bus: BusOpt = DEFAULT_BUS, wait: WaitOpt = 1.5, as_json: JsonOpt = False) -> None:
     """Show the live tree: state, owner, DEAD, excluded, manual."""
@@ -428,6 +416,8 @@ def get(
     async def fn(tree: Any) -> None:
         import json
 
+        from .runtime import format_value
+
         h = await tree.get(name)
         units = {p.name: p.unit for p in h.meta.params} if h.meta else {}
         if param:
@@ -436,7 +426,7 @@ def get(
                 typer.echo(json.dumps({"value": pv.value, "quality": pv.quality}))
             else:
                 q = "" if pv.quality == "ok" else f"  [{pv.quality}]"
-                typer.echo(_fmt_value(pv.value, units.get(param)) + q)
+                typer.echo(format_value(pv.value, units.get(param)) + q)
             return
         if as_json:
             typer.echo(
@@ -471,7 +461,28 @@ def get(
             typer.echo(f"  automatic: {', '.join(auto)}")
         for p in h.params:
             q = "" if p.quality == "ok" else f"  [{p.quality}]"
-            typer.echo(f"  {p.name} = {_fmt_value(p.value, units.get(p.name))}{q}")
+            typer.echo(f"  {p.name} = {format_value(p.value, units.get(p.name))}{q}")
+
+    _client(bus, None, fn)
+
+
+@app.command()
+def why(
+    machine: Annotated[str, typer.Argument(help="DOMAIN::Name")],
+    event: Annotated[
+        str | None, typer.Argument(help="Event (default: every event that a rule fires)")
+    ] = None,
+    bus: BusOpt = DEFAULT_BUS,
+    timeout: TimeoutOpt = 5.0,
+    as_json: JsonOpt = False,
+) -> None:
+    """Explain why EVENT of MACHINE fires, or does not, or would be refused."""
+
+    async def fn(tree: Any) -> None:
+        from .explain import format_why
+
+        reply = await (await tree.get(machine)).why(event, timeout=timeout)
+        typer.echo(reply.model_dump_json(exclude={"error"}) if as_json else format_why(reply))
 
     _client(bus, None, fn)
 

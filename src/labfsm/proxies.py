@@ -49,10 +49,21 @@ from .messages import (
     SnapshotReply,
     SnapshotRequest,
     StateMsg,
+    WhyReply,
+    WhyRequest,
     decode,
     encode,
 )
-from .rules import ChildrenPredicate, CountExpr, IsDead, ParamPredicates, Predicate, StateIs
+from .rules import (
+    ChildrenPredicate,
+    CountExpr,
+    IsDead,
+    ParamPredicates,
+    Predicate,
+    StateIs,
+    name_problem,
+    value_detail,
+)
 
 if TYPE_CHECKING:
     from .transport.base import Subscription, Transport
@@ -140,14 +151,14 @@ def subject_base(full: str) -> str:
 
 
 def rpc_subject(full: str, kind: str) -> str:
-    """Subject of a machine's ``cmd`` / ``snapshot`` service.
+    """Subject of one of a machine's request/reply services.
 
     Kept outside ``fsm.<domain>.<name>.>`` so that a proxy's subscription to the
     publications never counts as a responder (see decisions.md, D14).
 
     Args:
         full: Full machine name.
-        kind: ``"cmd"`` or ``"snapshot"``.
+        kind: ``"cmd"``, ``"snapshot"``, ``"param"`` or ``"why"``.
     """
     domain, name = split_name(full)
     return f"fsm.{domain}._rpc.{name}.{kind}"
@@ -314,12 +325,10 @@ class RemoteMachine:
             while True:
                 self._resync_again = False
                 try:
-                    data = await self.directory.transport.request(
-                        rpc_subject(self.name, "snapshot"),
-                        encode(SnapshotRequest(machine=self.name, with_meta=self.meta is None)),
-                        timeout=SNAPSHOT_TIMEOUT,
-                    )
-                    snap = decode(SnapshotReply, data)
+                    snap = await self._request_snapshot(with_meta=self.meta is None)
+                    if snap.meta is None and snap.epoch != self.epoch:
+                        # another process: it may run another version of the class
+                        snap = await self._request_snapshot(with_meta=True)
                 except (TransportError, ValueError) as err:
                     log.debug("snapshot of %s failed: %s", self.name, err)
                     self._resyncing = False
@@ -331,6 +340,14 @@ class RemoteMachine:
         finally:
             self._resyncing = False
             self._ready.set()
+
+    async def _request_snapshot(self, with_meta: bool) -> SnapshotReply:
+        data = await self.directory.transport.request(
+            rpc_subject(self.name, "snapshot"),
+            encode(SnapshotRequest(machine=self.name, with_meta=with_meta)),
+            timeout=SNAPSHOT_TIMEOUT,
+        )
+        return decode(SnapshotReply, data)
 
     def _apply_snapshot(self, snap: SnapshotReply) -> None:
         self.state = snap.state
@@ -516,6 +533,8 @@ class Directory:
         self._listeners: list[ChangeListener] = []
         self._started = False
         self._pending: set[asyncio.Task[None]] = set()
+        self._reported: set[str] = set()
+        """Wrong state names already logged by :meth:`check_states`."""
 
     async def start(self) -> None:
         """Start listening to heartbeats and run the liveness watchdog."""
@@ -588,6 +607,23 @@ class Directory:
         await remote.wait_ready()
         return remote
 
+    def check_states(
+        self, members: Sequence[_BaseProxy], states: Sequence[str], group: str | None = None
+    ) -> None:
+        """Log (once) the names in ``states`` that are no state of ``members``: asking for
+        such a state answers "no" for ever, and nobody would notice.
+
+        Args:
+            members: Proxies of the machines asked about.
+            states: The state names asked for.
+            group: What to call the members, if they are a group.
+        """
+        for name in states:
+            problem = name_problem(members, "state", name, group)
+            if problem is not None and problem not in self._reported:
+                self._reported.add(problem)
+                log.error("asked for a state that does not exist: %s", problem)
+
     def known_machines(self) -> list[str]:
         """Every machine announced by a live heartbeat, plus every tracked machine."""
         names = set(self.remotes)
@@ -654,9 +690,26 @@ class Directory:
 
 class _RelParamRef(ParamPredicates):
     def __init__(self, rel: Relationship, name: str) -> None:
-        self.rel = rel
+        self.rel = self._relationship = rel
         self.name = name
-        self.label = f"{rel.attr}.params.{name}"
+
+    @property
+    def label(self) -> str:
+        return f"{self.rel.attr}.params.{self.name}"
+
+    def _detail(self, machine: Any) -> str:
+        proxy = self.rel.__get__(machine, type(machine))
+        if proxy.excluded:
+            return f"{proxy.name} is excluded"
+        problem = name_problem([proxy], "parameter", self.name)
+        if problem is not None:
+            return problem
+        if proxy.state in (DEAD, UNKNOWN):
+            return f"{proxy.name} is {proxy.state}"
+        p = proxy.params[self.name]
+        meta = {m.name: m for m in proxy.meta.params} if proxy.meta else {}
+        unit = meta[self.name].unit if self.name in meta else None
+        return value_detail(f"{proxy.name}.{self.name}", p.value, unit, p.quality, p.error)
 
     def _read(self, machine: Any) -> tuple[Any, str, tuple[float, float] | None]:
         proxy = self.rel.__get__(machine, type(machine))
@@ -1003,6 +1056,11 @@ class _BaseProxy:
         Args:
             *states: State ids.
         """
+        if self._remote is not None:
+            self._remote.directory.check_states([self], states)
+        return self._in_state(states)
+
+    def _in_state(self, states: Sequence[str]) -> bool:
         st = self.state
         return any(state_matches(st, s) for s in states)
 
@@ -1179,6 +1237,12 @@ class ChildrenProxy:
         self._members = list(members)
         self._by_name = {m.name: m for m in self._members}
 
+    def _check_states(self, states: Sequence[str]) -> None:
+        remote = self._members[0]._remote if self._members else None
+        if remote is not None:
+            names = f"{self._members[0].name} .. {self._members[-1].name}"
+            remote.directory.check_states(self._members, states, names)
+
     def __iter__(self) -> Iterator[ChildProxy]:
         """Iterate over every child, excluded ones included."""
         return iter(self._members)
@@ -1221,7 +1285,8 @@ class ChildrenProxy:
         Args:
             *states: State ids.
         """
-        return any(m.is_(*states) for m in self.active)
+        self._check_states(states)
+        return any(m._in_state(states) for m in self.active)
 
     def all(self, *states: str) -> bool:
         """Whether every non-excluded member is in one of ``states``.
@@ -1229,7 +1294,8 @@ class ChildrenProxy:
         Args:
             *states: State ids.
         """
-        return all(m.is_(*states) for m in self.active)
+        self._check_states(states)
+        return all(m._in_state(states) for m in self.active)
 
     def none(self, *states: str) -> bool:
         """Whether no non-excluded member is in one of ``states``.
@@ -1245,7 +1311,8 @@ class ChildrenProxy:
         Args:
             *states: State ids a member is counted in.
         """
-        return sum(1 for m in self.active if m.is_(*states))
+        self._check_states(states)
+        return sum(1 for m in self.active if m._in_state(states))
 
     @property
     def states(self) -> dict[str, str]:
@@ -1320,6 +1387,34 @@ class MachineHandle(_CommandingProxy):
             owner_token=self._token_fn(),
             kind=kind,  # type: ignore[arg-type]
         )
+
+    async def why(self, event: str | None = None, timeout: float = DEFAULT_TIMEOUT) -> WhyReply:
+        """Ask the machine why ``event`` happens, or does not, in its current situation: the
+        value of each part of its rule's condition and of its guards, and what decides it.
+        Changes nothing, and answers at once even while a command runs.
+
+        Args:
+            event: Event name (``None``: every event that a rule fires).
+            timeout: Seconds to wait for the owner side's reply.
+
+        Raises:
+            MachineDead: the machine cannot be reached.
+            CommandRejected: it has no such event.
+        """
+        try:
+            data = await self.remote.directory.transport.request(
+                rpc_subject(self.name, "why"),
+                encode(WhyRequest(machine=self.name, event=event)),
+                timeout=timeout,
+            )
+        except (NoResponders, TransportClosed) as err:
+            raise MachineDead(f"{self.name} is unreachable") from err
+        except TransportTimeout as err:
+            raise CommandTimeout(f"{self.name} did not answer 'why' within {timeout} s") from err
+        reply = decode(WhyReply, data)
+        if reply.error is not None:
+            raise CommandRejected(reply.error)
+        return reply
 
     async def wait_for(self, *states: str, timeout: float = 5.0) -> str:
         """Wait until the machine is in one of ``states``; returns the state.
