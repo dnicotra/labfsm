@@ -115,6 +115,7 @@ nav:
   - Guides:
       - guides/index.md
       - Wrapping instruments: guides/instruments.md
+      - Wrapping software: guides/software.md
       - Rules and interlocks: guides/rules.md
       - Long commands and interruption: guides/commands.md
       - Event arguments: guides/arguments.md
@@ -133,6 +134,11 @@ nav:
       - HV ramp: examples/ramp.md
       - HV crate: examples/crate.md
       - Serial instrument: examples/instrument.md
+      - Motorised stage: examples/stage.md
+      - Instruments sharing a line: examples/serial_bus.md
+      - Instrument that streams: examples/stream.md
+      - Device with a web API: examples/webapi.md
+      - Command-line program: examples/program.md
       - DAQ integration: examples/daq.md
       - The example lab: examples/lab.md
   - Reference:

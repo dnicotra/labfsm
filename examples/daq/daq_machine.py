@@ -89,18 +89,25 @@ class Digitizer(DistributedStateMachine, domain="DAQ", name="digitizer"):
         status = self.daq.call("status")
         return status["state"], status["events"], status["rate"], status["file"]
 
+    def _command(self, cmd: str, **args: Any) -> None:
+        """Send a command, and read what the DAQ says now. Until the next poll `daq_state`
+        would still have its value from before: `configured` would take an old READY for the
+        end of a configuration that has just begun."""
+        self.daq.call(cmd, **args)
+        self.daq_state = self.daq.call("status")["state"]
+
     def on_configure(self) -> None:  # returns at once; the `configured` rule ends it
-        self.daq.call("configure", trigger=self.trigger)
+        self._command("configure", trigger=self.trigger)
 
     def on_start(
         self,
         run: Annotated[int, Arg(range=(1, 999_999), description="Run number")],
         conditions: dict[str, Any],
     ) -> None:
-        self.daq.call("start", run=run, metadata={"conditions": conditions})
+        self._command("start", run=run, metadata={"conditions": conditions})
 
     def on_stop(self) -> None:
-        self.daq.call("stop")
+        self._command("stop")
 
 
 # --8<-- [end:digitizer]

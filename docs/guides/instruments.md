@@ -4,7 +4,20 @@ Most machines wrap one instrument: a power supply on GPIB, a chiller on RS-232, 
 behind a vendor library. This guide covers the patterns that make such a wrapper robust.
 The complete example is
 [`examples/instrument/bench_psu.py`](../examples/instrument.md): a SCPI power supply on a
-serial port, with a simulator.
+serial port, with a simulator. For programs and services, see [Wrapping software](software.md).
+
+## Which example to copy
+
+| your instrument... | copy |
+|---|---|
+| answers text commands (SCPI on serial, USB, GPIB or Ethernet) | [Serial instrument](../examples/instrument.md) |
+| comes with a vendor library, or moves by itself after a command | [Motorised stage](../examples/stage.md) |
+| shares its line with others (RS-485, Modbus, a GPIB adapter) | [Instruments sharing a line](../examples/serial_bus.md) |
+| sends data without being asked | [Instrument that streams](../examples/stream.md) |
+| has a web API, or a front panel that people use too | [Device with a web API](../examples/webapi.md) |
+| must be ramped step by step | [HV ramp](../examples/ramp.md) |
+| is many equal channels | [HV crate](../examples/crate.md) |
+| produces bulk data | [DAQ integration](../examples/daq.md) |
 
 ## Open the instrument in `__init__`
 
@@ -39,7 +52,8 @@ worker thread**, never on the event loop:
 
 One thread per machine means a hung instrument freezes only its own machine, and calls to
 one instrument never overlap. If several machines share one physical bus (a GPIB adapter, a
-daisy-chained RS-485 line), put a lock shared between them around each transaction.
+daisy-chained RS-485 line), put a lock shared between them around each transaction, as in
+[Instruments sharing a line](../examples/serial_bus.md).
 
 ### Lock around every transaction
 
@@ -210,6 +224,39 @@ For operations that take more than a few seconds, or whose duration you don't co
 (configuring a digitizer), don't make the command wait at all: model them as
 **transitional states** ended by a rule. See [Rules and interlocks](rules.md#transitional-states).
 
+### Readings from before the command
+
+A rule that ends such a state looks at a reading, and right after the command that reading is still
+the one from *before* it:
+
+```python
+move    = ready.to(moving)
+arrived = moving.to(ready).when(busy.equals(False))     # false before the move, too!
+```
+
+Until the next poll `busy` says that the stage is not moving, which was true a moment ago, and `arrived`
+ends the move before it has begun. There are two ways out:
+
+- **Read it only while it matters.** With `polled_in` the old value is not used any more once the
+  state is entered, and the rule waits for the first new one:
+
+    ```python
+    busy = Monitored(bool, every=0.05, polled_in=["homing", "moving"])
+    ```
+
+- **Update it in the command**, if it must be read in every state. Assign what the instrument says
+  after the command:
+
+    ```python
+    def on_configure(self) -> None:
+        self.daq.call("configure")
+        self.daq_state = self.daq.call("status")["state"]      # CONFIGURING, not the old READY
+    ```
+
+    If a rule out of the *present* state looks at that value, give it `interrupt=False`: the callback is
+    still running, and the rule would interrupt it. The [web API example](../examples/webapi.md) has
+    such rules.
+
 !!! warning "Command timeouts"
 
     `send()` waits 5 s by default for the owner side's verdict, which includes running the
@@ -230,6 +277,7 @@ For operations that take more than a few seconds, or whose duration you don't co
 - [x] Readers raise on failure (quality `error`) — and a `link` parameter for rules.
 - [x] Slow sequences are `async` with `run_blocking`, or wait with `fsm_sleep()`, or are
       transitional states.
+- [x] Rules that end a transitional state cannot act on a reading from before the command.
 - [x] `stop`/`emergency_off` are marked `.interrupts()`.
 - [x] A `reconnect()` method.
 - [x] `fsm_resume()` if the machine should keep what the hardware is doing after a restart;

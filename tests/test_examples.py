@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import importlib.util
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -58,6 +60,43 @@ EXAMPLES = {
         "run_000002.dat",
         "header of run 1: {'bias_V': 80.0, 'bias_state': 'on'",
     ],
+    "stage/linear_stage.py": [
+        "home -> homing",
+        "move to 25 mm -> moving",
+        "arrived at 25.0 mm",
+        "refused: move: to: 250.0 is outside range [0, 100]",
+        "stop on the way -> ready",
+        "jammed -> fault | StageError: motor stalled",
+        "restarted -> ready, no need to home again",
+    ],
+    "serial_bus/heaters.py": [
+        "three setpoints, one line: zone1 stable, zone2 stable, zone3 stable",
+        "unplugged: zone1 stable, zone2 offline, zone3 stable | TimeoutError: no answer from",
+        "plugged in again: zone1 stable, zone2 off, zone3 stable",
+    ],
+    "stream/flow_meter.py": [
+        "flowing: 3.0 L/min, the mean of ",
+        "the filter clogs -> blocked",
+        "cable pulled -> silent | TimeoutError: the flow meter is silent",
+        "cable back -> flowing",
+    ],
+    "webapi/outlet.py": [
+        "switch_on -> on",
+        "it draws 42.0 W",
+        "somebody pressed the button -> off",
+        "the breaker is open: reset it on the device",
+        "state: off",
+        "unplugged -> offline",
+        "plugged in again -> off",
+    ],
+    "program/job.py": [
+        "start run 7 -> running",
+        "on its way: progress ",
+        'done: run_000007.json {"run": 7, "tracks": 1234}',
+        "run 13 -> failed, exit code 1: error: run 13 has no calibration",
+        "stop run 8 -> idle",
+        "still running: False",
+    ],
     "lab/drive.py": [
         "configure -> ready",
         "start -> running",
@@ -87,6 +126,11 @@ MACHINE_FILES = [
     "ramp/hv_ramp.py",
     "instrument/bench_psu.py",
     "daq/daq_machine.py",
+    "stage/linear_stage.py",
+    "serial_bus/heaters.py",
+    "stream/flow_meter.py",
+    "webapi/outlet.py",
+    "program/job.py",
     "lab/lab.py",
 ]
 
@@ -105,22 +149,67 @@ def test_example_loads_for_fsm_run(script: str) -> None:
     assert "stateDiagram-v2" in proc.stdout
 
 
-async def test_the_daq_example_fails_safe(tree_factory: TreeFactory, tmp_path: Path) -> None:
-    """The DAQ guide's "Failure behaviour": the DAQ process disappears during a run."""
-    path = ROOT / "examples" / "daq" / "daq_machine.py"
-    spec = importlib.util.spec_from_file_location("daq_machine", path)
+def load(script: str) -> Any:
+    """An example as a module."""
+    path = ROOT / "examples" / script
+    spec = importlib.util.spec_from_file_location(path.stem, path)
     assert spec is not None and spec.loader is not None
     example = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(example)
-    port = _free_port()
-    script = str(path.with_name("daq_server.py"))
+    return example
+
+
+def start_daq(port: int, out: Path) -> subprocess.Popen[bytes]:
+    script = str(ROOT / "examples" / "daq" / "daq_server.py")
     server = subprocess.Popen(
-        [sys.executable, script, "--port", str(port), "--out", str(tmp_path)],
+        [sys.executable, script, "--port", str(port), "--out", str(out)],
         stdout=subprocess.PIPE,
     )
+    assert server.stdout is not None
+    server.stdout.readline()  # listening
+    return server
+
+
+async def test_the_daq_example_waits_for_every_configuration(
+    tree_factory: TreeFactory, tmp_path: Path
+) -> None:
+    """The READY of the first configuration must not end the second one."""
+    example = load("daq/daq_machine.py")
+    port = _free_port()
+    server = start_daq(port, tmp_path)
     try:
-        assert server.stdout is not None
-        server.stdout.readline()  # listening
+        tree = await tree_factory(instance(example.Digitizer, port=port))
+        daq = await tree.get("DAQ::digitizer")
+        await daq.wait_param("daq_state", lambda s: s == "IDLE")
+        for _ in range(3):
+            assert await daq.send("configure") == "configuring"
+            await daq.wait_for("ready", timeout=10)
+            status = await asyncio.to_thread(tree.machine("DAQ::digitizer").daq.call, "status")
+            assert status["state"] == "READY"
+    finally:
+        server.kill()
+        server.communicate()
+
+
+async def test_the_outlet_example_follows_only_the_device(tree_factory: TreeFactory) -> None:
+    """Our own commands are not undone, or cut short, by the rules that follow the device."""
+    example = load("webapi/outlet.py")
+    tree = await tree_factory(example.Outlet)
+    pump = await tree.get("POWER::pump")
+    await pump.wait_param("output", lambda v: v is False)
+    for _ in range(10):
+        assert await pump.send("switch_on") == "on"
+        assert await pump.send("switch_off") == "off"
+    fired = [r.message for r in tree.host("POWER::pump").local_log if "rule fired" in r.message]
+    assert fired == []
+
+
+async def test_the_daq_example_fails_safe(tree_factory: TreeFactory, tmp_path: Path) -> None:
+    """The DAQ guide's "Failure behaviour": the DAQ process disappears during a run."""
+    example = load("daq/daq_machine.py")
+    port = _free_port()
+    server = start_daq(port, tmp_path)
+    try:
         tree = await tree_factory(
             example.RunControl, example.Bias, instance(example.Digitizer, port=port)
         )

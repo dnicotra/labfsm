@@ -11,6 +11,14 @@
   It is now logged as an error as soon as the related machine is seen, and shown in the local expert
   view. So is asking for such a state in a callback or a script (`self.psu.is_("of")`,
   `handle.wait_for("onn")`), once.
+- **Five new examples** of wrapping instruments and software: a motorised stage behind a vendor library,
+  instruments sharing a serial line, an instrument that streams, a device with a web API, a
+  command-line program. A new guide,
+  [Wrapping software](https://dnicotra.github.io/labfsm/guides/software/).
+- Fixed in the DAQ example: configuring a second time reported `ready` at once, on the DAQ's
+  `READY` from before. If you copied it, copy `_command()` too; the
+  [instrument guide](https://dnicotra.github.io/labfsm/guides/instruments/#readings-from-before-the-command)
+  explains.
 - Fixed: a machine restarted with another version of its class kept its old description (states,
   events, parameters) in the processes that watched it.
 - Fixed: logs named a condition on a related machine's parameter, or on `count()`, without its

@@ -8,6 +8,10 @@ Task-oriented pages, each about one topic in depth.
 
     Drivers, blocking I/O, locks, lost connections, slow operations, reconnecting.
 
+-   **[Wrapping software](software.md)**
+
+    Command-line programs, services and web APIs as machines: jobs, exit codes, progress.
+
 -   **[Rules and interlocks](rules.md)**
 
     `.when()` and guards in depth, stale information, hysteresis, transitional states,

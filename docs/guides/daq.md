@@ -53,7 +53,9 @@ From [`examples/daq/daq_machine.py`](../examples/daq.md):
 --8<-- "examples/daq/daq_machine.py:digitizer"
 ```
 
-Notice that `on_configure` returns immediately; the machine sits in `configuring` until the
+Notice that `on_configure` returns at once, after reading the DAQ's new status so that `configured`
+cannot take a `READY` from before for the end
+([why](instruments.md#readings-from-before-the-command)); the machine sits in `configuring` until the
 `configured` rule sees the DAQ report `READY`. Nothing waits on a 30-second command, and
 the DAQ's own decisions (a run ending by itself, an error) show up the same way.
 
