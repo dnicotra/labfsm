@@ -85,7 +85,7 @@ from labfsm import (
 ::: labfsm.MachineHandle
     options:
       inherited_members: true
-      members: [state, is_, is_dead, params, owner, allowed_events, meta, manual, excluded_children, send, abort, control, wait_for, wait_param]
+      members: [state, is_, is_dead, params, owner, allowed_events, meta, manual, excluded_children, send, abort, control, why, wait_for, wait_param]
 
 ::: labfsm.proxies.ParamView
     options:

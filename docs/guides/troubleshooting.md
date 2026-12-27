@@ -57,15 +57,32 @@ arrived (another user, a rule). Commands are always validated by the machine its
 
 ## A rule never fires
 
+Ask the machine: `labfsm why MACHINE EVENT` prints the value of each part of the rule's
+condition, what decides it, and what else stands in the way
+([reference](../reference/cli.md#labfsm-why)). For machines on the in-memory bus (`labfsm run`
+without `--bus`) use `await handle.why("trip")` in a script or a test. What it can tell you:
+
 - Is the machine in one of the transition's **source states**?
 - Is the predicate **true**, or *unknown*? Rules do not fire on stale information: a related
-  machine `UNKNOWN`, a parameter whose quality is `error`, `inactive` or `stale`. Check
-  `labfsm get MACHINE` for the qualities.
+  machine `UNKNOWN`, a parameter whose quality is `error`, `inactive` or `stale`.
+- Does the related machine have such a **state** or parameter? A misspelled name is an error
+  in the log ([below](#has-no-state-in-the-log)).
 - Is the related child **excluded**? Excluded children are ignored by rules (`is_()` is
   false for them).
 - Did a **guard** (`cond=`) on the same transition refuse it?
 - After a `RuleLoopError`, automatic transitions are paused until the next command: see the
   local expert view (**RULES HALTED**).
+
+## "has no state" in the log
+
+`to_error uses psu.is_('falt'), but PSU::PowerSupply has no state 'falt': did you mean 'fault'?`
+A rule or a guard names a state (or a parameter) that the related machine does not have, so it
+never fires, or always does with `~`. Fix the name. It is checked against what the other
+machine publishes, as soon as that machine is seen: nothing can be said while it is not running.
+For a `Children` group, the name must exist in at least one member.
+
+`asked for a state that does not exist: ...` is the same mistake in code: `self.psu.is_("of")` in
+a callback, or `handle.wait_for("onn")`.
 
 ## A rule fires in a loop
 

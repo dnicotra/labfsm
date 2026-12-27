@@ -593,7 +593,7 @@ def create_app(bridge: UIBridge, *, local: bool, allowed_origins: Sequence[str] 
                     "params": params,
                     "states": [s.id for s in host.cls.states_map.values()],
                     "log": list(host.local_log)[-30:][::-1],
-                    "rule_errors": host.rule_errors[-5:],
+                    "rule_errors": host.name_problems + host.rule_errors[-5:],
                     "rules_halted": host.rules_halted,
                     "manual": host.manual,
                     "excluded": sorted(host.excluded),

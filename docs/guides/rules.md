@@ -95,6 +95,13 @@ the machine looks at its rules **in declaration order** and takes the first one 
 source state is active and whose predicate is true. Then it looks again from the top, until
 no rule applies.
 
+To see how a rule stands now, ask: `labfsm why LAB::Measurement to_error` prints each part of
+its condition with its value and the reason ([reference](../reference/cli.md#labfsm-why)).
+
+A name that the related machine does not have (`psu.is_("falt")`) would make a rule that never
+fires. The machine logs it as an error as soon as it sees the other one, and the local expert
+view shows it.
+
 ## Rules interrupt commands
 
 Rules keep being evaluated while a command's callbacks run. A rule that becomes enabled

@@ -130,6 +130,16 @@ async def test_cli_commands(fresh_nats_server: NatsServer) -> None:
         lines = out.strip().splitlines()
         assert len(lines) == 2 and all("TEMP::Chiller" in line for line in lines)
 
+        # why: across processes, a rule's condition and a guard
+        out = cli(server, "why", "LAB::Measurement").stdout
+        assert "to_error (automatic): does not fire: its condition is false" in out
+        assert "false    psu.is_('fault')  (PSU::PowerSupply is on)" in out
+        data = json.loads(cli(server, "why", "DAQ::Digitizer", "start_acq", "--json").stdout)
+        [start_acq] = data["events"]
+        assert start_acq["enabled"] is False and start_acq["transitions"][0]["guards"]
+        err = cli(server, "why", "LAB::Measurement", "nope", ok=False).stderr
+        assert "CommandRejected: LAB::Measurement has no event 'nope'" in err
+
         # take / release, with another user rejected meanwhile
         assert "owned by alice" in cli(server, "take", "LAB::Measurement", "--as", "alice").stdout
         err = cli(server, "send", "PSU::PowerSupply", "switch_off", "--as", "bob", ok=False).stderr
@@ -189,6 +199,7 @@ def test_client_command_gives_up_without_a_server() -> None:
         ["send", "LAB::Measurement", "configure"],
         ["set", "PSU::PowerSupply.v_set", "12"],
         ["watch", "*"],
+        ["why", "LAB::Measurement"],
         ["take", "LAB::Measurement"],
     ],
     ids=lambda args: args[0],

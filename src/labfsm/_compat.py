@@ -164,6 +164,24 @@ async def enabled_event_ids(machine: Any) -> set[str]:
     return {ev.id for ev in result}
 
 
+def transition_guards(transition: Any) -> list[tuple[str, Any, bool]]:
+    """The guards of a transition, as ``(text, guard, expected)``: ``guard`` is what was given
+    to ``cond=`` or ``unless=`` (a predicate, a function, a name or an expression), and
+    ``expected`` is ``False`` for ``unless``.
+
+    Args:
+        transition: A python-statemachine transition.
+    """
+    return [
+        (
+            f"~{spec.attr_name}" if spec.expected_value is False else str(spec.attr_name),
+            spec.func,
+            spec.expected_value is not False,
+        )
+        for spec in transition.cond
+    ]
+
+
 def refused_event(machine: Any, err: Exception) -> str | None:
     """The id of the event that ``machine`` refused, if ``err`` is its own
     ``TransitionNotAllowed``; ``None`` for any other error, including the refusal of another
