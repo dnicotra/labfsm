@@ -27,6 +27,7 @@ from labfsm import (
     Setting,
     Tree,
     predicate,
+    reads,
 )
 
 
@@ -64,8 +65,8 @@ class HVSupply(DistributedStateMachine, domain="HV", name="supply"):
     ramp_down = (ramping.to(off) | on.to(off)).interrupts()
     reset = tripped.to(off)
 
-    voltage = Monitored(float, unit="V", every=0.05)
-    current = Monitored(float, unit="µA", every=0.05, limits=(0, 100))
+    voltage = Monitored(float, unit="V")
+    current = Monitored(float, unit="µA", limits=(0, 100))
     target = Setting(float, unit="V", range=(0, 3000), default=1000.0, allowed_in=["off"])
     sim_spark_at = Setting(float, default=0.0, description="simulation: spark at (0: never)")
 
@@ -83,11 +84,11 @@ class HVSupply(DistributedStateMachine, domain="HV", name="supply"):
         self.step, self.dwell = step, dwell
         super().__init__()
 
-    def read_voltage(self) -> float:
-        return self.hw.voltage
-
-    def read_current(self) -> float:
-        return self.hw.current()
+    # Both in one read, so that they belong together: once the voltage is seen at 0 V after a
+    # trip, the current is not the one of the spark any more, and it cannot trip the next ramp.
+    @reads(voltage, current, every=0.05)
+    def read_output(self) -> tuple[float, float]:
+        return self.hw.voltage, self.hw.current()
 
     def write_sim_spark_at(self, value: float) -> None:
         self.hw.spark_at = value or None

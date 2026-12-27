@@ -171,8 +171,11 @@ async def test_parameters_set_from_worker_threads(env: Env) -> None:
 
 
 async def test_large_values_keep_the_event_loop_free() -> None:
-    """A 1000 x 1000 matrix polled every 0.1 s never stalls the loop for long (before the
-    fix: ~150 ms per poll)."""
+    """A 1000 x 1000 matrix polled every 0.1 s does not stall the loop for long (before the
+    fix: ~150 ms per poll).
+
+    That stall came back with every poll, so the third longest pause is judged: the longest
+    one may be the computer's doing (a busy CI machine once paused for 106 ms)."""
 
     class Big(DistributedStateMachine, domain="BIG"):
         idle = State(initial=True)
@@ -188,12 +191,13 @@ async def test_large_values_keep_the_event_loop_free() -> None:
         big = await tree.get("BIG::Big")
         await big.wait_param("frame", lambda v: len(v) == 1000, timeout=10)
         loop = asyncio.get_running_loop()
-        worst, end = 0.0, loop.time() + 2.0
+        stalls, end = [], loop.time() + 2.0
         while loop.time() < end:
             t = loop.time()
             await asyncio.sleep(0.002)
-            worst = max(worst, loop.time() - t - 0.002)
-        assert worst < 0.1, f"event loop stalled for {worst * 1000:.0f} ms"
+            stalls.append(loop.time() - t - 0.002)
+        worst = sorted(stalls, reverse=True)[:5]
+        assert worst[2] < 0.1, f"longest stalls [ms]: {[round(s * 1000) for s in worst]}"
         assert tree.host("BIG::Big").machine.__dict__["_fsm_params"]["frame"].packed_only  # type: ignore[union-attr]
 
 

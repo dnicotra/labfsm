@@ -62,12 +62,15 @@ Things to notice:
   `on_ramp_up()` it would run while the machine still said `off`.
 - **It waits with `self.fsm_sleep()`**, not `time.sleep()`. When the command is
   interrupted, the sleep raises `CommandInterrupted` and the loop ends. While it sleeps, the
-  machine's `read_voltage()` and `read_current()` run in the same worker thread, so the
+  machine's `read_output()` runs in the same worker thread, so the
   readings stay fresh and driver calls never overlap.
 - **`trip` interrupts the ramp**, as rules do by default, and **fails safe**: with
   `| current.unreliable()` it also trips when the current cannot be read. `ramped` ends the
   ramp with `interrupt=False`: it completes the command's work, so the last step is let to
   finish.
+- **Voltage and current come from one read** ([`@reads`](../guides/parameters.md#reading-several-parameters-at-once)).
+  With a reader each, the voltage could already say 0 V after a trip while the current was still
+  the spark's, and the next ramp would trip on it at once.
 - **`ramp_down` is marked `.interrupts()`.** An operator pressing it during a ramp does not
   wait two seconds in line.
 - **The safe state is set where it is entered:** `on_enter_off()` and `on_enter_tripped()`
