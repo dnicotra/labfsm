@@ -1,7 +1,5 @@
 # Event arguments
 
-*after 1.0.0*{ .since }
-
 An event can carry values that matter only once: a run number, a comment, how many pulses to
 fire. Declare them as parameters of the callbacks the event runs:
 

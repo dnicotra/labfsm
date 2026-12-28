@@ -1,7 +1,5 @@
 # Your own interface
 
-*after 1.0.0*{ .since }
-
 The built-in UI is one way to operate the machines. When it does not fit, write your own, with
 the tools you like: the built-in pages have no privileges, they use the same public API.
 

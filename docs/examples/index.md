@@ -20,8 +20,7 @@ runs in CI exactly as shown here, and can be started three ways: as a script, wi
 | [The example lab](lab.md) | everything together, with a synoptic UI | `LAB`, `PSU`, `TEMP`, `DAQ`, `HV` |
 | [A user interface from scratch](custom_ui.md) | a web page of your own as the home page, for any of these examples | |
 
-They need the development version of labfsm, [installed from the
-clone](../getting-started/installation.md): several use features that release 1.0.0 does not have.
+Run them with labfsm [installed from the same clone](../getting-started/installation.md), so that the two match.
 
 To wrap something of your own, start from the tables in
 [Wrapping instruments](../guides/instruments.md#which-example-to-copy) and

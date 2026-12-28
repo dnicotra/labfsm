@@ -36,15 +36,19 @@ laptop, and no PyPI token is stored anywhere: PyPI trusts the workflow itself
 ## Making a release
 
 Version numbers follow [Semantic Versioning](https://semver.org/): `MAJOR.MINOR.PATCH`.
+While the major version is 0, a breaking change or a new feature raises MINOR, and a fix PATCH.
+
+The first release was numbered 1.0.0 too early. That number is taken on PyPI for good: the first stable
+release will have to be 1.0.1 or higher.
 
 1. **Prepare it in a pull request:**
     - set `__version__` in `src/labfsm/__init__.py` (the only place the version is
       written; `pyproject.toml` reads it);
     - in `CHANGELOG.md`, turn `## Unreleased` into `## X.Y.Z — YYYY-MM-DD` with the release
       date, and put a new empty `## Unreleased` above it;
-    - in `docs/`, turn the `*after A.B.C*{ .since }` marks of the previous release into
-      `*new in X.Y.Z*{ .since }` (`grep -rn "\.since" docs`), and update the versions in
-      `docs/getting-started/installation.md` and `docs/examples/index.md`.
+    - in `docs/`, remove the `*after A.B.C*{ .since }` marks of the previous release
+      (`grep -rn "\.since" docs`), and update the version that `docs/getting-started/installation.md` and
+      `docs/reference/cli.md` print.
 
    Merge it once CI is green.
 
@@ -52,8 +56,8 @@ Version numbers follow [Semantic Versioning](https://semver.org/): `MAJOR.MINOR.
 
     ```console
     $ git checkout main && git pull
-    $ git tag -a v1.0.0 -m "labfsm 1.0.0"
-    $ git push origin v1.0.0
+    $ git tag -a v0.2.0 -m "labfsm 0.2.0"
+    $ git push origin v0.2.0
     ```
 
 3. **Follow the run** in *Actions → Release*. It runs the full CI first (about 5 minutes),
@@ -63,9 +67,9 @@ Version numbers follow [Semantic Versioning](https://semver.org/): `MAJOR.MINOR.
 4. **Check the result:**
 
     ```console
-    $ python -m venv /tmp/check && /tmp/check/bin/pip install "labfsm[nats,ui]==1.0.0"
+    $ python -m venv /tmp/check && /tmp/check/bin/pip install "labfsm[nats,ui]==0.2.0"
     $ /tmp/check/bin/labfsm --version
-    labfsm 1.0.0
+    labfsm 0.2.0
     ```
 
    and look at <https://pypi.org/project/labfsm/> (the README is its description) and the
@@ -77,15 +81,15 @@ Version numbers follow [Semantic Versioning](https://semver.org/): `MAJOR.MINOR.
   Fix it in a pull request, then move the tag to the new commit:
 
     ```console
-    $ git push --delete origin v1.0.0 && git tag -d v1.0.0
+    $ git push --delete origin v0.2.0 && git tag -d v0.2.0
     $ git checkout main && git pull
-    $ git tag -a v1.0.0 -m "labfsm 1.0.0" && git push origin v1.0.0
+    $ git tag -a v0.2.0 -m "labfsm 0.2.0" && git push origin v0.2.0
     ```
 
 - **The `pypi` job fails**: usually the Trusted Publishing setup does not match (the
   workflow name, the environment name, or the repository owner on PyPI). Fix the setting
   on PyPI or GitHub and re-run the failed jobs; the tag can stay.
 - **After a publish**, a version can never be uploaded again, even if it is deleted. Fix the
-  problem and release the next patch version (`1.0.1`). A broken release can be *yanked* on
+  problem and release the next patch version (`0.2.1`). A broken release can be *yanked* on
   PyPI (*Manage project → Releases → Options → Yank*): pip then skips it unless it is asked
   for by its exact version.

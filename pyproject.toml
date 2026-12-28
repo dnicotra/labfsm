@@ -16,7 +16,7 @@ keywords = [
     "instrumentation", "SMI++", "NATS", "distributed",
 ]
 classifiers = [
-    "Development Status :: 5 - Production/Stable",
+    "Development Status :: 4 - Beta",
     "Framework :: AsyncIO",
     "Intended Audience :: Science/Research",
     "Operating System :: OS Independent",

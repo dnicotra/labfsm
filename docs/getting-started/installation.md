@@ -18,22 +18,21 @@ For your own project you don't need the clone. Install the latest release from
 $ pip install "labfsm[nats,ui]"
 ```
 
-!!! warning "These pages describe the development version"
+!!! warning "Version 1.0.0 is older than 0.2.0"
 
-    They follow the `main` branch, like the clone above. A feature that the latest release does not have
-    is marked *after 1.0.0*{ .since }, and several examples need one. If something here is missing from
-    your installation, install from the clone, or from GitHub:
-    `pip install "labfsm[nats,ui] @ git+https://github.com/dnicotra/labfsm"`. The
-    [changelog](../changelog.md) lists what changed.
+    The first release was numbered 1.0.0 too early, and the numbering went back to 0.x. If
+    `labfsm --version` says 1.0.0, you have that old version, and much of what these pages describe is
+    missing. `pip install "labfsm[nats,ui]<1"` avoids it.
+
+These pages follow the `main` branch, like the clone above. What is not released yet is marked
+*after X.Y.Z*{ .since }, X.Y.Z being the latest release, and the [changelog](../changelog.md) lists it.
 
 Check that it works:
 
 ```console
 $ labfsm --version
-labfsm 1.0.0
+labfsm 0.2.0
 ```
-
-(The development version still says 1.0.0.)
 
 ## Optional parts
 
@@ -44,7 +43,7 @@ rest is optional:
 |---|---|---|
 | `nats` | the NATS transport ([nats-py](https://github.com/nats-io/nats.py)) | running machines in several processes or on several PCs |
 | `ui` | the web UI (FastAPI, uvicorn, Jinja2) | `labfsm run --ui` |
-| `client` *after 1.0.0*{ .since } | `Tree.connect("http://...")`: Python programs and `labfsm` commands through a UI server | a client PC without NATS |
+| `client` | `Tree.connect("http://...")`: Python programs and `labfsm` commands through a UI server | a client PC without NATS |
 | `visa` | PyVISA and pyserial | talking to real instruments |
 | `diagrams` | pydot, for Graphviz output | `labfsm diagram -o out.svg` with Graphviz |
 | `all` | all of the above | |

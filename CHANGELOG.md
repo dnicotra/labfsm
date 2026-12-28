@@ -2,11 +2,16 @@
 
 ## Unreleased
 
+## 0.2.0 — 2026-12-28
+
+The numbering goes back to 0.x: 1.0.0, below, was released too early for that number. This version is the
+newer one and replaces it. While the major version is 0, a minor release may break things, and says so here.
+
 - **Clearer documentation.** The home page starts from a program that runs as it is, the first tutorial step
   from an empty file. New: a [glossary](https://dnicotra.github.io/labfsm/reference/glossary/), a
   [table of errors](https://dnicotra.github.io/labfsm/reference/api/#which-error-means-what), a
-  [contributing](https://dnicotra.github.io/labfsm/contributing/) page, marks on what the latest release
-  does not have. The API reference links the names in its descriptions.
+  [contributing](https://dnicotra.github.io/labfsm/contributing/) page. The API reference
+  links the names in its descriptions.
 - **A public API for your own interface** (decision D27,
   [guide](https://dnicotra.github.io/labfsm/guides/custom-ui/),
   [reference](https://dnicotra.github.io/labfsm/reference/ui-api/)): `/api/v1`, a WebSocket that
@@ -110,6 +115,8 @@
   too, before any other rule fires.
 
 ## 1.0.0 — 2026-12-21
+
+Numbered too early, and replaced by 0.2.0.
 
 The first release. Everything below is in it. The changes listed before the development
 history were made after the core was complete; the notes under
