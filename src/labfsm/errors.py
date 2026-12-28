@@ -28,6 +28,7 @@ __all__ = [
     "TransportError",
     "TransportTimeout",
     "UnknownMachine",
+    "UnknownParameter",
 ]
 
 
@@ -58,9 +59,10 @@ class BusUnreachable(TransportClosed):
     def __init__(self, url: str) -> None:
         """
         Args:
-            url: The NATS server URL that could not be reached.
+            url: The server URL that could not be reached.
         """
-        super().__init__(f"cannot reach the NATS server at {url}")
+        server = "UI server" if url.startswith("http") else "NATS server"
+        super().__init__(f"cannot reach the {server} at {url}")
         self.url = url
 
 
@@ -95,6 +97,10 @@ class MachineDead(DistError):
 
 class UnknownMachine(DistError, KeyError):
     """No machine with that name is known."""
+
+
+class UnknownParameter(DistError, KeyError):
+    """The machine has no parameter with that name."""
 
 
 class CommandInterrupted(DistError):

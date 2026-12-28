@@ -8,7 +8,7 @@ the tools you like: the built-in pages have no privileges, they use the same pub
 | to rearrange or restyle the built-in pages | [panels](panels.md) |
 | a web page or app of your own | the [WebSocket](#a-web-page) |
 | a script, a cron job, another program | [HTTP](#from-a-script) |
-| a desktop window, a terminal, a notebook in Python | [`Tree`](#in-python) |
+| a desktop window, a terminal, a dashboard, a notebook in Python | [`Tree` or `SyncTree`](#in-python) |
 
 ## A web page
 
@@ -68,16 +68,16 @@ $ curl http://labpc:8080/api/v1/machines/LAB::Heater/params/temperature
 
 ## In Python
 
-A Python program needs no UI server: it joins the bus itself, with
-[`Tree.connect`](../getting-started/distributed.md). `watch()` follows the machines, those that
-start later included, and handles send commands:
+You need not speak the API yourself. `Tree.connect` takes the address of the UI server, and gives
+the same [handles](../reference/api.md) as inside the lab's own programs (`pip install
+"labfsm[client]"`):
 
 ```python
 import asyncio
 from labfsm import Tree
 
 async def main() -> None:
-    async with Tree.connect("nats://pc-a:4222") as tree:
+    async with Tree.connect("http://labpc:8080") as tree:
         async for change in tree.watch("LAB::*"):
             if change.kind == "params":
                 for name, p in change.params.items():
@@ -88,6 +88,104 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-This fits any toolkit that runs on `asyncio`. Without NATS (`labfsm run` with the in-memory bus)
-other processes cannot join: use the API above, or start your interface in the process that hosts
-the machines, with `Tree.local(...)`.
+`watch()` follows the machines, those that start later included. `await tree.get("LAB::Heater")`
+gives a handle to send commands. After a lost connection the machines are `DEAD`, until the tree
+has reconnected by itself.
+
+**Or over NATS.** The same code runs with `Tree.connect("nats://pc-a:4222")`:
+
+| | `http://labpc:8080` | `nats://pc-a:4222` |
+|---|---|---|
+| needs | a `labfsm run --ui`, with any bus | a NATS server |
+| goes by the UI's rules (`--ui-read-only`, no expert actions) | yes | no |
+| `bytes` values | arrive as hexadecimal text | arrive as `bytes` |
+| ownership ends | on `release` or `close()`; after a crash someone must release it by hand | by itself, soon after the program stops |
+| can host machines | no | yes |
+
+The [command line](../reference/cli.md) takes both, too: `labfsm tree --bus http://labpc:8080`.
+
+### Without `asyncio`
+
+Scripts, Streamlit, Qt and notebooks are easier with `SyncTree`: the same tree, with plain calls.
+Reading a state or a value is immediate; sending a command waits for the reply.
+
+```python
+from labfsm import SyncTree
+
+with SyncTree.connect("http://labpc:8080") as tree:
+    heater = tree.get("LAB::Heater")
+    heater.params["target"].set(55)
+    heater.send("switch_on")
+    print(heater.state, heater.params["temperature"].value)
+```
+
+### Example: Streamlit
+
+```python title="heater_app.py"
+import streamlit as st
+
+from labfsm import SyncTree
+
+
+@st.cache_resource  # one connection, shared by every page
+def lab() -> SyncTree:
+    return SyncTree.connect("http://labpc:8080")
+
+
+heater = lab().get("LAB::Heater")
+
+
+@st.fragment(run_every=1)  # redraw every second
+def panel() -> None:
+    st.metric(heater.state, f"{heater.params['temperature'].value} °C")
+    for event in ("switch_on", "switch_off", "reset"):
+        allowed = event in heater.allowed_events
+        st.button(event, disabled=not allowed, on_click=heater.send, args=(event,))
+
+
+panel()
+```
+
+```console
+$ streamlit run heater_app.py
+```
+
+Everybody who opens this app acts as the same user, the one of its connection.
+
+### Example: Textual, in a terminal
+
+Textual runs on `asyncio`, so it uses `Tree` directly:
+
+```python title="heater_tui.py"
+from textual import work
+from textual.app import App, ComposeResult
+from textual.widgets import Button, Static
+
+from labfsm import Tree
+
+
+class HeaterApp(App[None]):
+    def compose(self) -> ComposeResult:
+        yield Static("connecting...", id="status")
+        yield Button("heat", id="switch_on")
+        yield Button("stop", id="switch_off")
+
+    def on_mount(self) -> None:
+        self.follow()
+
+    @work
+    async def follow(self) -> None:
+        async with Tree.connect("http://labpc:8080") as tree:
+            self.heater = await tree.get("LAB::Heater")
+            async for _ in tree.watch("LAB::Heater"):
+                t = self.heater.params["temperature"].value
+                self.query_one("#status", Static).update(f"{self.heater.state}: {t} °C")
+                for button in self.query(Button):
+                    button.disabled = button.id not in self.heater.allowed_events
+
+    async def on_button_pressed(self, event: Button.Pressed) -> None:
+        await self.heater.send(event.button.id)
+
+
+HeaterApp().run()
+```

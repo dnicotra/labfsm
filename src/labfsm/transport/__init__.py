@@ -37,4 +37,9 @@ def make_transport(url: str, *, initial_connect_timeout: float | None = None) ->
                 "the NATS transport needs the 'nats' extra: pip install labfsm[nats]"
             ) from err
         return NatsTransport(url, initial_connect_timeout=initial_connect_timeout)
+    if url.startswith(("http://", "https://")):
+        raise ValueError(
+            f"{url!r} is a UI server: clients can use it (Tree.connect), but machines need a "
+            "bus (nats://host:port or memory://)"
+        )
     raise ValueError(f"unsupported bus URL {url!r} (use nats://host:port or memory://)")

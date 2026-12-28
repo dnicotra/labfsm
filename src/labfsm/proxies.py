@@ -507,6 +507,28 @@ class RemoteMachine:
         raise_for_reply(reply, cmd)
         return reply
 
+    async def why(self, event: str | None, timeout: float = DEFAULT_TIMEOUT) -> WhyReply:
+        """See :meth:`MachineHandle.why`.
+
+        Args:
+            event: Event name (``None``: every event that a rule fires).
+            timeout: Seconds to wait for the owner side's reply.
+        """
+        try:
+            data = await self.directory.transport.request(
+                rpc_subject(self.name, "why"),
+                encode(WhyRequest(machine=self.name, event=event)),
+                timeout=timeout,
+            )
+        except (NoResponders, TransportClosed) as err:
+            raise MachineDead(f"{self.name} is unreachable") from err
+        except TransportTimeout as err:
+            raise CommandTimeout(f"{self.name} did not answer 'why' within {timeout} s") from err
+        reply = decode(WhyReply, data)
+        if reply.error is not None:
+            raise CommandRejected(reply.error)
+        return reply
+
 
 # -- directory --------------------------------------------------------------------------------
 
@@ -1433,20 +1455,7 @@ class MachineHandle(_CommandingProxy):
             MachineDead: the machine cannot be reached.
             CommandRejected: it has no such event.
         """
-        try:
-            data = await self.remote.directory.transport.request(
-                rpc_subject(self.name, "why"),
-                encode(WhyRequest(machine=self.name, event=event)),
-                timeout=timeout,
-            )
-        except (NoResponders, TransportClosed) as err:
-            raise MachineDead(f"{self.name} is unreachable") from err
-        except TransportTimeout as err:
-            raise CommandTimeout(f"{self.name} did not answer 'why' within {timeout} s") from err
-        reply = decode(WhyReply, data)
-        if reply.error is not None:
-            raise CommandRejected(reply.error)
-        return reply
+        return await self.remote.why(event, timeout)
 
     async def wait_for(self, *states: str, timeout: float = 5.0) -> str:
         """Wait until the machine is in one of ``states``; returns the state.

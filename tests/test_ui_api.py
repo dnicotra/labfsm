@@ -230,7 +230,7 @@ async def test_watching_everything_includes_later_machines(ui: UIServers, bus: M
     try:
         await ws.call("watch", machines="*")
         await other.start()
-        m = await ws.recv(lambda m: m.get("machine") == "E::late" and m["state"] == "idle")
+        m = await ws.recv(lambda m: m.get("machine") == "E::late" and m.get("state") == "idle")
         assert m["type"] == "machine" and "meta" in m
     finally:
         await ws.close()

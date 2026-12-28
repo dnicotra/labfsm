@@ -23,7 +23,7 @@ Client commands (`tree`, `send`, `get`, `watch`...) need the NATS server at `--b
 they give up with `error: cannot reach the NATS server at URL` and exit status 1: start
 `nats-server -js`, or point `LABFSM_BUS` at the right one. Client commands do not see
 machines hosted with `labfsm run` without `--bus`: those run on an in-memory bus, inside
-that process only.
+that process only. If it serves the UI, go through that: `--bus http://127.0.0.1:8080`.
 
 `labfsm run --bus URL` does not give up: until the server answers it prints nothing (not
 even `labfsm: hosting ...`) and keeps trying, and once connected it reconnects by itself

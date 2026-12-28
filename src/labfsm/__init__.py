@@ -11,6 +11,7 @@ from statemachine.exceptions import TransitionNotAllowed
 from ._compat import DistState as State
 from ._compat import interrupts, when
 from .arguments import Arg
+from .blocking import SyncTree
 from .errors import (
     ArgumentRejected,
     CommandInterrupted,
@@ -64,6 +65,7 @@ __all__ = [
     "Setting",
     "SettingRejected",
     "State",
+    "SyncTree",
     "TransitionNotAllowed",
     "Tree",
     "UnknownMachine",

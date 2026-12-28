@@ -424,3 +424,18 @@ sequence numbers and ownership, and there is no NATS with the in-memory bus).
 - The protection of D18 covers the API. Origins given with `--ui-origin` also get CORS headers.
   Over HTTP the local view still asks for its CSRF token, so its expert actions are for its own
   pages and for programs on its WebSocket.
+
+## D28 — Python clients use the same API
+
+A Python interface could already join the bus, but only over NATS, and past the rules of the UI
+server. `Tree.connect("http://...")` goes through the API of D27 and gives the same `Tree`: code
+written for one works with the other, and so do the client commands. `labfsm/client.py` feeds the
+same `RemoteMachine` views from the server's messages; it is a second `Directory`, not a
+`Transport`, because imitating the bus (snapshots, sequence numbers, key-value leases) over the API
+would redo what the server has done.
+
+- Being out of reach of the server makes every machine DEAD: nothing is known about them.
+- The server renews the leases that its clients take. Closing the tree releases them; after a crash
+  they stay, as they do when a browser is closed.
+- `SyncTree` runs a tree in a thread, for toolkits without `asyncio`. It works with every kind of tree.
+- No adapter for a particular toolkit: the guide has examples instead.

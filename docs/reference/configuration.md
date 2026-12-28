@@ -48,7 +48,7 @@ Pass it with `labfsm run FILE --config deploy.yaml`. Command-line options win ov
 
 | variable | used by | |
 |---|---|---|
-| `LABFSM_BUS` | `labfsm run`, client commands | bus URL |
+| `LABFSM_BUS` | `labfsm run`, client commands | bus URL; client commands also take a UI server, `http://host:8080` |
 | `LABFSM_USER` | client commands | the user to act as |
 | `NATS_SERVER_BIN` | the test suite | path of a `nats-server` binary |
 | `FSM_CHAOS_SECONDS`, `FSM_CHAOS_SEED` | the chaos test | duration and random seed |

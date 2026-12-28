@@ -26,6 +26,7 @@ rest is optional:
 |---|---|---|
 | `nats` | the NATS transport ([nats-py](https://github.com/nats-io/nats.py)) | running machines in several processes or on several PCs |
 | `ui` | the web UI (FastAPI, uvicorn, Jinja2) | `labfsm run --ui` |
+| `client` | `Tree.connect("http://...")`: Python programs and `labfsm` commands through a UI server | a client PC without NATS |
 | `visa` | PyVISA and pyserial | talking to real instruments |
 | `diagrams` | pydot, for Graphviz output | `labfsm diagram -o out.svg` with Graphviz |
 | `all` | all of the above | |

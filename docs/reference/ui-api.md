@@ -2,7 +2,8 @@
 
 What `labfsm run --ui` offers to programs: everything the built-in pages use, over a
 **WebSocket** and over **HTTP**, as JSON. Any language and any framework will do. The guide
-[Your own interface](../guides/custom-ui.md) has examples.
+[Your own interface](../guides/custom-ui.md) has examples. In Python, `Tree.connect("http://...")` and
+`SyncTree` speak it for you.
 
 Paths start with `/api/v1`. Within version 1, operations, messages and fields may be *added*:
 ignore those you do not know. A change that breaks clients gets a new number.
@@ -35,7 +36,7 @@ only those of the process that serves the UI.
 | `allowed_events` | events the state allows now, those that rules fire (`meta.automatic`) included |
 | `params.*.quality` | `ok`, `error` (see `error`), `inactive` (not polled in this state) or `stale` (contact lost) |
 | `params.*.ts` | when the value was read, in seconds since 1970 |
-| `params.*.size` | only for a value above 64 KiB: its encoded size. `value` is then `null`; [ask for it](#http) |
+| `params.*.size` | only for a value above 64 KiB: its encoded size. `value` is then `null`; ask for it with `get` |
 | `hosted` | whether the process that serves the UI hosts the machine |
 | `meta` | the static description: `states`, `transitions`, `events`, `event_args`, `automatic`, `interrupting`, `children`, `peers`, `params` (type, unit, range, choices...), `panel`. Left out where it has not changed |
 
@@ -69,10 +70,11 @@ object is answered with `"id": null`.
 | `unwatch` | `machines`, as above | `null` |
 | `user` | `user`: the name to act as | the name |
 | `machines` | | every known name |
+| `get` | `machine`, `param` | the parameter, whole even if it is large |
 | `send` | `machine`, `event`, `args` (an object), `timeout` | the new state |
 | `set` | `machine`, `param`, `value`, `timeout` | the accepted value |
 | `control` | `machine`, `action`, `args`, `timeout` | depends on the action |
-| `take`, `release` | `machine` | the owner; `null` |
+| `take`, `release` | `machine` | the new owner: you; after `release`, whoever owns a parent, or `null` |
 | `why` | `machine`, `event` (optional), `timeout` | `state` and `events`: [why](cli.md#labfsm-why) each happens or not |
 | `log` | | the last transitions (up to 200) of the machines followed since the UI started, as `state` messages |
 
@@ -91,6 +93,7 @@ For each machine watched, first a whole `machine`, then what changes:
 | `machine` | [everything](#a-machine): at first, after contact was lost and found, and when the machine dies |
 | `state` | a transition, or a new owner or mode: `machine`, `state`, `owner`, `excluded`, `manual`, `allowed_events`; `event`, `source`, `sender` and `ts` of the transition (`event` is `null` if there was none) |
 | `params` | `machine` and `params`: **only those that changed**. Merge them into what you have |
+| `announced` | `machine`: the name of a machine that has just appeared, whether you watch it or not |
 | `reload` | `panels`: HTML panels whose files changed. Only of use to the built-in pages |
 
 After a lost connection, connect and watch again: the `machine` messages bring you up to date.

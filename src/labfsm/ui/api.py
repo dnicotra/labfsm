@@ -28,6 +28,7 @@ from ..errors import (
     NotOwner,
     SettingRejected,
     UnknownMachine,
+    UnknownParameter,
 )
 from .diagram import render_svg
 
@@ -43,7 +44,7 @@ USER_HEADER = "X-FSM-User"
 """HTTP header naming the user a request acts as."""
 
 _STATUS: list[tuple[type[Exception] | tuple[type[Exception], ...], int]] = [
-    (UnknownMachine, 404),
+    ((UnknownMachine, UnknownParameter), 404),
     ((NotOwner, PermissionError), 403),
     ((SettingRejected, ArgumentRejected), 422),
     ((CommandRejected, CommandInterrupted, StateMachineError), 409),
@@ -72,7 +73,7 @@ def api_router(bridge: UIBridge, *, local: bool) -> APIRouter:
         bridge: The bridge that carries out the operations.
         local: Whether they belong to the local expert view.
     """
-    from .app import MAX_USER, param_json, to_json
+    from .app import MAX_USER, to_json
 
     router = APIRouter(prefix=API_PREFIX)
 
@@ -154,18 +155,10 @@ def api_router(bridge: UIBridge, *, local: bool) -> APIRouter:
     @router.get("/machines/{name}/params/{param}")
     async def get_param(name: str, param: str) -> Response:
         try:
-            remote = await tracked(name)
-        except UnknownMachine as err:
-            return failure("param", err)
-        value = remote.params.get(param)
-        if value is None:
-            return JSONResponse(
-                {"error_type": "UnknownParameter", "error": f"{name} has no parameter {param}"},
-                404,
-            )
-        # it may be large: keep the event loop free
-        body = await asyncio.to_thread(lambda: json.dumps(param_json(value, full=True)))
-        return Response(body, media_type="application/json")
+            text = await bridge.param_text(name, param)
+        except (UnknownMachine, UnknownParameter) as err:
+            return failure("get", err)
+        return Response(text, media_type="application/json")
 
     @router.put("/machines/{name}/params/{param}")
     async def set_param(request: Request, name: str, param: str) -> JSONResponse:

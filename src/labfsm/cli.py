@@ -29,7 +29,10 @@ log = logging.getLogger("labfsm.cli")
 DEFAULT_BUS = "nats://127.0.0.1:4222"
 
 BusOpt = Annotated[
-    str, typer.Option("--bus", envvar="LABFSM_BUS", help="Bus URL (nats://host:port).")
+    str,
+    typer.Option(
+        "--bus", envvar="LABFSM_BUS", help="Bus (nats://host:port) or UI server (http://host:port)."
+    ),
 ]
 
 
