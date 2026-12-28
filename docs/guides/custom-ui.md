@@ -13,10 +13,9 @@ the tools you like: the built-in pages have no privileges, they use the same pub
 ## A web page
 
 labfsm serves a small JavaScript module, `/static/labfsm.js`, that speaks the API and shows
-nothing: no elements, no styles. Every file in the panels directory is served as it is under
-`/panels/`, so a page of your own needs no server:
+nothing: no elements, no styles. A page of your own can start from this:
 
-```html title="panels/mine/index.html"
+```html title="my-ui/index.html"
 <!doctype html>
 <h1 id="state">...</h1>
 <p><span id="temp"></span> °C</p>
@@ -45,10 +44,16 @@ nothing: no elements, no styles. Every file in the panels directory is served as
 ```
 
 ```console
-$ labfsm run examples/hello/heater.py --ui --panels panels
+$ labfsm run examples/hello/heater.py --ui-dir my-ui
 ```
 
-Open <http://localhost:8080/panels/mine/index.html>.
+`--ui-dir` serves a directory as the **home page**, <http://localhost:8080>. It can hold a whole site,
+such as the output of a build tool. The built-in pages stay at `/tree` and `/m/<machine>`; the paths
+`/api`, `/static`, `/panels`, `/tree`, `/m`, `/p` and `/fragment` are labfsm's (your own files under
+`static/` are served too, unless labfsm has one of the same name). Files whose name starts with a dot
+are not served.
+
+A complete example is [A user interface from scratch](../examples/custom_ui.md).
 
 ### The JavaScript client
 
@@ -103,6 +108,18 @@ removed:
 ```
 
 `elements.js` also exports the connection its elements share, `fsm`.
+
+### A process for the interface alone
+
+With the machines on a [NATS bus](../getting-started/distributed.md), `labfsm ui` serves the interface
+and the API without hosting any machine. You can restart it, or run several, while the machines go on:
+
+```console
+$ labfsm ui --bus nats://pc-a:4222 --ui-dir my-ui
+```
+
+It has no [local expert view](panels.md#the-local-expert-view), which belongs to the process that runs
+the machines.
 
 ### An app with its own server
 

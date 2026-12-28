@@ -17,6 +17,7 @@ runs in CI exactly as shown here, and can be started three ways: as a script, wi
 | [Device with a web API](webapi.md) | HTTP, following a device that people also operate by hand | `POWER` |
 | [Command-line program](program.md) | start, follow and stop a process; exit code, progress, log | `ANALYSIS` |
 | [DAQ integration](daq.md) | a separate acquisition process, one call read into several parameters (`@reads`), transitional states, run numbers, conditions in the data | `RUN`, `DAQ`, `BIAS` |
+| [A user interface from scratch](custom_ui.md) | a web page of your own as the home page, for any of these examples | |
 | [The example lab](lab.md) | everything together, with a synoptic UI | `LAB`, `PSU`, `TEMP`, `DAQ`, `HV` |
 
 To wrap something of your own, start from the tables in

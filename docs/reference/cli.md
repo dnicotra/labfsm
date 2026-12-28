@@ -6,7 +6,7 @@ $ labfsm --version
 labfsm 1.0.0
 ```
 
-`labfsm run` hosts machines; every other command is a **client** of a running system.
+`labfsm run` hosts machines and `labfsm ui` serves the web UI; every other command is a **client** of a running system.
 
 All client commands find the bus in `--bus` or the `LABFSM_BUS` environment variable (default
 `nats://127.0.0.1:4222`): a NATS server, or the UI server of a `labfsm run --ui`
@@ -22,6 +22,7 @@ reason (`TransitionNotAllowed`, `NotOwner`, `ArgumentRejected`, `SettingRejected
 | command | does |
 |---|---|
 | [`run`](#labfsm-run) | host the machines of a file |
+| [`ui`](#labfsm-ui) | serve the web UI alone |
 | [`tree`](#labfsm-tree), [`get`](#labfsm-get), [`why`](#labfsm-why), [`watch`](#labfsm-watch) | look at the machines |
 | [`send`](#labfsm-send), [`abort`](#labfsm-abort), [`set`](#labfsm-set) | command them |
 | [`take`, `release`](#labfsm-take-labfsm-release), [`exclude`, `include`](#labfsm-exclude-labfsm-include), [`manual`](#labfsm-manual) | share and partition the tree |
@@ -47,6 +48,7 @@ $ labfsm run FILE [--domain D]... [--bus URL] [--ui] [--config deploy.yaml] [opt
 | `--ui-host` | `0.0.0.0` | overview bind address |
 | `--ui-read-only` | off | the overview shows everything but refuses commands, setting writes and ownership changes (the local view is unaffected) |
 | `--ui-origin` | | extra origin whose pages may use the overview and its [API](ui-api.md), e.g. a reverse proxy's `https://lab.example.org` or your own app's `http://localhost:5173` (repeatable); pages from any other site are refused |
+| `--ui-dir` | | directory of [your own site](../guides/custom-ui.md#a-web-page), with an `index.html`, to serve as the home page; implies `--ui`. The built-in pages stay at `/tree` and `/m/<machine>` |
 | `--local-port` | ui-port + 1 | local expert view port (always on 127.0.0.1) |
 | `--panels` | `panels/` next to FILE, if it exists | directory of HTML panels |
 | `--prometheus` | | serve Prometheus metrics on this port |
@@ -56,6 +58,18 @@ $ labfsm run FILE [--domain D]... [--bus URL] [--ui] [--config deploy.yaml] [opt
 The process runs until **Ctrl+C** or `SIGTERM`. Then it stops gracefully: running
 commands are interrupted and each machine's `fsm_shutdown()` hook is called (up to 10 s in
 all) before the process exits.
+
+## `labfsm ui`
+
+Serve the web UI and its [API](ui-api.md) without hosting machines.
+
+```console
+$ labfsm ui [--bus nats://pc-a:4222] [--ui-dir DIR] [--ui-port 8080] [options]
+```
+
+It takes `--ui-port`, `--ui-host`, `--ui-read-only`, `--ui-origin`, `--ui-dir`, `--panels` and
+`--log-level` as `labfsm run` does, and needs a NATS bus shared with the machines. There is no local
+expert view. It waits for the NATS server if that is not up yet.
 
 ## `labfsm tree`
 

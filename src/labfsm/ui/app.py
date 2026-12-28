@@ -51,6 +51,7 @@ from .security import OriginGuard, new_token
 if TYPE_CHECKING:
     from ..ownership import Ownership
     from ..runtime import DomainRuntime
+    from ..tree import Tree
 
 __all__ = ["FAULT_STATES", "UIBridge", "UIServers", "create_app", "serve_ui"]
 
@@ -527,13 +528,25 @@ class _Static(StaticFiles):
     """Static files that browsers check for changes: after an upgrade, a module must not meet
     an old one from the cache."""
 
+    async def get_response(self, path: str, scope: Any) -> Response:
+        # a site's directory may be a project: keep its .git and .env to ourselves
+        if any(p.startswith(".") and p not in (".", ".well-known") for p in Path(path).parts):
+            raise HTTPException(404)
+        return await super().get_response(path, scope)
+
     def file_response(self, *args: Any, **kwargs: Any) -> Response:
         response = super().file_response(*args, **kwargs)
         response.headers["Cache-Control"] = "no-cache"
         return response
 
 
-def create_app(bridge: UIBridge, *, local: bool, allowed_origins: Sequence[str] = ()) -> FastAPI:
+def create_app(
+    bridge: UIBridge,
+    *,
+    local: bool,
+    allowed_origins: Sequence[str] = (),
+    ui_dir: str | Path | None = None,
+) -> FastAPI:
     """Build the overview app (``local=False``) or the local expert app.
 
     Both refuse cross-site requests (:class:`~labfsm.ui.security.OriginGuard`). The local app
@@ -544,6 +557,8 @@ def create_app(bridge: UIBridge, *, local: bool, allowed_origins: Sequence[str] 
         local: Build the local expert app instead of the overview.
         allowed_origins: Extra origins whose pages may use the overview and its API, such as
             a reverse proxy's public ``https://lab.example.org``.
+        ui_dir: Directory of a web site to serve as the overview's home, with its
+            ``index.html``; the built-in pages stay at ``/tree`` and ``/m/<machine>``.
     """
     app = FastAPI(title=bridge.title, docs_url=None, redoc_url=None, openapi_url=None)
     token = new_token() if local else None
@@ -562,7 +577,10 @@ def create_app(bridge: UIBridge, *, local: bool, allowed_origins: Sequence[str] 
             allow_headers=["Content-Type", USER_HEADER],
         )
     templates = Jinja2Templates(directory=str(HERE / "templates"))
-    app.mount("/static", _Static(directory=str(HERE / "static")), name="static")
+    static = _Static(directory=str(HERE / "static"))
+    if ui_dir is not None:  # many build tools make a static/ of their own
+        static.all_directories.append(Path(ui_dir) / "static")
+    app.mount("/static", static, name="static")
 
     def page(request: Request, template: str, **ctx: Any) -> HTMLResponse:
         return templates.TemplateResponse(
@@ -637,14 +655,18 @@ def create_app(bridge: UIBridge, *, local: bool, allowed_origins: Sequence[str] 
 
     if not local:
 
+        @app.get("/tree", response_class=HTMLResponse)
+        async def tree(request: Request) -> HTMLResponse:
+            return page(request, "overview.html", rows=overview_rows())
+
+        if ui_dir is not None:  # last: it takes every path that is left
+            app.mount("/", _Static(directory=str(ui_dir), html=True), name="ui")
+            return app
+
         @app.get("/", response_class=HTMLResponse)
         async def overview(request: Request) -> HTMLResponse:
             if "overview" in bridge.panels:
                 return page(request, "panel.html", panel=bridge.panels["overview"], stem="overview")
-            return page(request, "overview.html", rows=overview_rows())
-
-        @app.get("/tree", response_class=HTMLResponse)
-        async def tree(request: Request) -> HTMLResponse:
             return page(request, "overview.html", rows=overview_rows())
 
         return app
@@ -791,8 +813,8 @@ class UIServers:
     """The bridge both apps share."""
     overview: uvicorn.Server
     """The overview server."""
-    local: uvicorn.Server
-    """The local expert view server (loopback only)."""
+    local: uvicorn.Server | None
+    """The local expert view server (loopback only); ``None`` if no machine runs here."""
     tasks: list[asyncio.Task[None]]
     """The tasks running the servers."""
 
@@ -806,6 +828,8 @@ class UIServers:
     @property
     def local_address(self) -> tuple[str, int]:
         """(host, port) the local view is bound to (always loopback)."""
+        if self.local is None:
+            raise RuntimeError("there is no local view: no machine runs in this process")
         sock = self.local.servers[0].sockets[0]
         host, port = sock.getsockname()[:2]
         return str(host), int(port)
@@ -813,7 +837,8 @@ class UIServers:
     async def stop(self) -> None:
         """Shut both servers down."""
         self.overview.should_exit = True
-        self.local.should_exit = True
+        if self.local is not None:
+            self.local.should_exit = True
         for t in self.tasks:
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 async with asyncio.timeout(5):
@@ -822,7 +847,7 @@ class UIServers:
 
 
 async def serve_ui(
-    runtime: DomainRuntime,
+    source: DomainRuntime | Tree,
     host: str = "0.0.0.0",
     port: int = 8080,
     local_port: int = 8081,
@@ -831,12 +856,13 @@ async def serve_ui(
     title: str | None = None,
     allowed_origins: Sequence[str] = (),
     read_only: bool = False,
+    ui_dir: str | Path | None = None,
 ) -> UIServers:
     """Start the overview (on ``host:port``) and local (on ``127.0.0.1:local_port``) UIs
-    for a running runtime.
+    for a running runtime, or the overview alone for a tree.
 
     Args:
-        runtime: The started runtime whose bus the UIs show.
+        source: The started runtime, or the started tree, whose bus the UIs show.
         host: Overview bind address.
         port: Overview port (``0`` picks a free one; see :attr:`UIServers.overview_address`).
         local_port: Local expert view port, always bound to ``127.0.0.1``.
@@ -846,13 +872,19 @@ async def serve_ui(
             the overview (a reverse proxy's public origin, e.g. ``https://lab.example.org``).
         read_only: The overview shows everything but refuses commands, setting writes and
             ownership changes (the local view is not affected).
+        ui_dir: Directory of a web site to serve as the overview's home page.
     """
+    from ..runtime import DomainRuntime
+
+    runtime = source if isinstance(source, DomainRuntime) else None
+    if ui_dir is not None and not (Path(ui_dir) / "index.html").is_file():
+        raise ValueError(f"{ui_dir} has no index.html")
     bridge = UIBridge(
-        runtime.directory,
-        runtime.ownership,
+        source.directory,
+        source.ownership,
         runtime=runtime,
         panels_dir=panels,
-        title=title or "labfsm — " + ", ".join(runtime.domains),
+        title=title or ("labfsm — " + ", ".join(runtime.domains) if runtime else "labfsm"),
         read_only=read_only,
     )
     await bridge.start()
@@ -862,12 +894,17 @@ async def serve_ui(
             uvicorn.Config(app, host=bind, port=p, log_level="warning", lifespan="off", ws="auto")
         )
 
-    overview = server(create_app(bridge, local=False, allowed_origins=allowed_origins), host, port)
-    local = server(create_app(bridge, local=True), "127.0.0.1", local_port)
+    overview = server(
+        create_app(bridge, local=False, allowed_origins=allowed_origins, ui_dir=ui_dir), host, port
+    )
+    local = None
+    if runtime is not None:
+        local = server(create_app(bridge, local=True), "127.0.0.1", local_port)
+    running = [overview] if local is None else [overview, local]
     loop = asyncio.get_running_loop()
-    tasks = [loop.create_task(overview.serve()), loop.create_task(local.serve())]
+    tasks = [loop.create_task(s.serve()) for s in running]
     deadline = loop.time() + 10
-    while not (overview.started and local.started):
+    while not all(s.started for s in running):
         for t in tasks:
             if t.done():
                 t.result()  # surface bind errors
@@ -875,9 +912,7 @@ async def serve_ui(
             raise RuntimeError("the UI servers did not start")
         await asyncio.sleep(0.02)
     servers = UIServers(bridge, overview, local, tasks)
-    log.info(
-        "UI: overview on http://%s:%d/ , local view on http://127.0.0.1:%d/local",
-        *servers.overview_address,
-        servers.local_address[1],
-    )
+    log.info("UI: overview on http://%s:%d/", *servers.overview_address)
+    if local is not None:
+        log.info("UI: local view on http://127.0.0.1:%d/local", servers.local_address[1])
     return servers

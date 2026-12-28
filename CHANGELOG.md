@@ -19,6 +19,11 @@
   as a module of their own, `/static/elements.js`, for pages of any site.
 - **Breaking**: these replace `/static/fsm.js` and the global `window.fsm`. In a panel's script:
   `import { fsm } from "/static/elements.js"`.
+- **Your own site as the home page**: `labfsm run FILE --ui-dir DIR`
+  ([example](https://dnicotra.github.io/labfsm/examples/custom_ui/)). The built-in pages stay at `/tree`
+  and `/m/<machine>`.
+- **`labfsm ui`** serves the web UI and the API without hosting machines (decision D30). From Python,
+  `serve_ui()` also takes a `Tree`.
 - The built-in UI refuses a click made while the connection is lost. It used to send the command
   once reconnected.
 - The overview shows machines that start after the page was opened.
