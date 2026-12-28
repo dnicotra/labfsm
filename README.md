@@ -80,8 +80,8 @@ The same code runs in one process (in-memory bus) or across machines (NATS), unc
 
 ## Try the example lab
 
-Python 3.11 or later. Clone this repository for its examples, and install labfsm from it (the examples
-follow the development version, and some need more than the latest release has):
+Python 3.11 or later. Clone this repository for its examples, and install labfsm from it, so that the two
+match:
 
 ```console
 $ git clone https://github.com/dnicotra/labfsm.git && cd labfsm

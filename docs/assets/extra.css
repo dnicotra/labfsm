@@ -4,7 +4,7 @@
   border-radius: 6px; box-shadow: 0 2px 12px rgba(0,0,0,.08); }
 .md-typeset .output { font-size: .75rem; }
 .md-typeset table:not([class]) th { white-space: nowrap; }
-/* *after 1.0.0*{ .since }: a feature that the latest release does not have */
+/* *after X.Y.Z*{ .since }: a feature that the latest release does not have */
 .md-typeset em.since { font-style: normal; font-size: .65rem; padding: .1em .5em; border-radius: 1em;
   color: var(--md-accent-fg-color); border: 1px solid currentcolor; white-space: nowrap; }
 .md-typeset dt { font-weight: 700; }

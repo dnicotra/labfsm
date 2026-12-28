@@ -47,7 +47,7 @@ a page or a program of your own, see [Your own interface](../guides/custom-ui.md
 ## The command line
 
 Everything the UI can do, from a terminal or a script. First say where the machines are. The lab above runs
-in one process, without NATS, so go through its web server *after 1.0.0*{ .since }:
+in one process, without NATS, so go through its web server:
 
 ```console
 $ export LABFSM_BUS=http://127.0.0.1:8080
@@ -60,7 +60,7 @@ With the machines on a NATS bus, as in [step 3](distributed.md), use `nats://127
 | see the whole tree | `labfsm tree` |
 | see one machine, or one value | `labfsm get PSU::PowerSupply`, `labfsm get PSU::PowerSupply.current` |
 | send an event (with [arguments](../guides/arguments.md)) | `labfsm send LAB::Measurement configure`, `labfsm send DAQ::x start run=42` |
-| ask why a rule does not fire, or an event is refused *after 1.0.0*{ .since } | `labfsm why LAB::Measurement to_error` |
+| ask why a rule does not fire, or an event is refused | `labfsm why LAB::Measurement to_error` |
 | interrupt a running command | `labfsm abort LAB::Measurement` |
 | change a setting | `labfsm set PSU::PowerSupply.v_set 12` |
 | follow what happens | `labfsm watch`, `labfsm watch 'HV::*'` |

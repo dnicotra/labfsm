@@ -4,7 +4,7 @@ Look for what you see, an error message or a symptom, in the table of contents o
 most questions:
 
 - `labfsm tree` shows every machine that is running, its state and its owner;
-- [`labfsm why MACHINE EVENT`](../reference/cli.md#labfsm-why) *after 1.0.0*{ .since } tells why a rule does not fire or
+- [`labfsm why MACHINE EVENT`](../reference/cli.md#labfsm-why) tells why a rule does not fire or
   an event is refused;
 - the [local expert view](panels.md#the-local-expert-view) shows driver errors, poll times and the machine's log.
 

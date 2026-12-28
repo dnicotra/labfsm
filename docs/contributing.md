@@ -70,7 +70,7 @@ Each kind of page answers one kind of question. Before adding something, decide 
   the program prints: `tests/test_examples.py` checks it.
 - **Say a thing in one place** and link to it from the others.
 - **Mark a new feature** where it is described with `*after X.Y.Z*{ .since }`, X.Y.Z being the latest
-  release. A release turns these into *new in* marks.
+  release. The next release removes the marks.
 - **The Python API page is generated from the docstrings.** They use roles such as
   ``:class:`~labfsm.Tree```, which `tools/griffe_roles.py` turns into links.
 - **A term with a precise meaning** goes in the [glossary](reference/glossary.md).

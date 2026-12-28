@@ -1,6 +1,6 @@
 name: Release
 
-# Publishes a release when a version tag is pushed (git tag v1.0.0 && git push origin v1.0.0):
+# Publishes a release when a version tag is pushed (git tag v0.2.0 && git push origin v0.2.0):
 # runs the whole CI, checks the tag against labfsm.__version__, builds and smoke-tests the
 # package, publishes it to PyPI and creates the GitHub release with its changelog section.
 # The procedure, and the one-time PyPI setup (Trusted Publishing), are in RELEASING.md.
@@ -83,4 +83,4 @@ jobs:
             on && /^## / { exit }
             on { print }
           ' CHANGELOG.md > notes.md
-          gh release create "$GITHUB_REF_NAME" dist/* --title "labfsm $version" --notes-file notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --title "labfsm $version" --notes-file notes.md --latest
