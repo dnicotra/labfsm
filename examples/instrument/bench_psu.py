@@ -25,9 +25,7 @@ import threading
 import time
 from typing import Protocol
 
-from statemachine import State
-
-from labfsm import DistributedStateMachine, Monitored, Setting, Tree
+from labfsm import DistributedStateMachine, Monitored, Setting, State, Tree
 
 
 class Port(Protocol):

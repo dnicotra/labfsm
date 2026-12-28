@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import os
 import shutil
 import socket
@@ -47,10 +48,29 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
             item.add_marker(skip)
 
 
+def _ports() -> Iterator[int]:
+    """Ports for this test process alone, over and over: 500 for each pytest-xdist worker.
+
+    They lie below the range from which the system picks ports (32768 and up on Linux). One
+    of those, free when asked for, could be taken by another worker or by an outgoing
+    connection before the test's server bound it."""
+    worker = int(os.environ.get("PYTEST_XDIST_WORKER", "gw0").removeprefix("gw"))
+    first = 20000 + worker % 24 * 500
+    return itertools.cycle(range(first, first + 500))
+
+
+_PORTS = _ports()
+
+
 def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return int(s.getsockname()[1])
+    for port in itertools.islice(_PORTS, 500):
+        with socket.socket() as s:
+            try:
+                s.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+            return port
+    raise RuntimeError("no free port for the tests")
 
 
 def nats_binary() -> str | None:

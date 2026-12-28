@@ -1,12 +1,14 @@
 # Getting started
 
-This tutorial takes about an hour. Every step runs on a laptop: the instruments are
-simulated, and you only need a NATS server for step 3.
+This tutorial takes about an hour and starts from an empty file. Every step runs on a laptop: the
+instruments are simulated, and only step 3 needs a server.
+
+You should know Python classes. You need not know state machines, `asyncio` or control systems.
 
 First, **[install labfsm](installation.md)** and run the example lab. Then:
 
-1. **[Your first machine](first-machine.md)** — wrap one instrument: states, a reading, a
-   setting, a rule. Run it, poke it from Python and from the browser.
+1. **[Your first machine](first-machine.md)** — write a machine for one instrument: states, a reading,
+   a setting, a rule. Operate it from Python and from the browser.
 2. **[Machines working together](coordinating.md)** — a coordinator with children, a peer
    interlock, rules on other machines' states and parameters.
 3. **[Going distributed](distributed.md)** — the same code over NATS in several processes;
@@ -20,7 +22,7 @@ are complete programs to copy from.
 
 !!! tip "Already know python-statemachine?"
 
-    Good: you know most of labfsm already. A `DistributedStateMachine` is a `StateMachine`
+    You know most of labfsm already. A `DistributedStateMachine` is a `StateMachine`
     with three additions — a **domain**, **parameters** and **relationships** — and one new
     method on transitions, **`.when()`**. Skim [Your first machine](first-machine.md), then
     jump to [Machines working together](coordinating.md).

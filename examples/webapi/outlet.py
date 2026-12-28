@@ -18,9 +18,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-from statemachine import State
-
-from labfsm import DistributedStateMachine, Monitored, RemoteError, Tree, reads
+from labfsm import DistributedStateMachine, Monitored, RemoteError, State, Tree, reads
 
 
 class SimulatedOutlet:

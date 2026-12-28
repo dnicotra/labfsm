@@ -11,7 +11,7 @@ hundred lines.
 
 While a command's callbacks run:
 
-| | |
+| what | does this |
 |---|---|
 | **the published state** | follows the machine: a callback running in the target state is published in that state |
 | **readings** | keep being polled (from `async` callbacks, and from blocking ones that wait with `fsm_sleep()`) |

@@ -13,9 +13,7 @@ import asyncio
 import math
 import time
 
-from statemachine import State
-
-from labfsm import DistributedStateMachine, Monitored, Setting, Tree
+from labfsm import DistributedStateMachine, Monitored, Setting, State, Tree
 
 
 class SimulatedHeater:

@@ -93,7 +93,8 @@ machine's domain makes it `UNKNOWN` and triggers a snapshot.
 
 Commands to one machine run one at a time in arrival order; interrupting events and
 `abort` go first and may interrupt the running command, and rule cascades run before the
-next command (decision D17). Before running one, the owner side checks the **effective owner**: the
+next command ([decision D17](../notes/decisions.md#d17-commands-are-interruptible)). Before running one, the process that hosts the machine
+checks the **effective owner**: the
 machine's own lease, else (walking up `parent.*` links that are not excluded) its parent's.
 The command passes if there is no owner or `owner_token` equals it. A command from a parent
 carries the parent's effective owner as its token.

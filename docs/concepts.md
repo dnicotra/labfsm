@@ -1,7 +1,8 @@
 # Concepts
 
-This page explains the moving parts and how they fit together. The guides go into each one
-in depth.
+This page explains how labfsm works underneath: what runs where, and what each part does. You don't need it to
+start (the [tutorial](getting-started/index.md) is for that), but it helps once you wonder *why*. The
+[glossary](reference/glossary.md) defines each term in a line or two.
 
 ## The big picture
 
@@ -47,9 +48,10 @@ flowchart TB
 Every machine has a full name `DOMAIN::name`:
 
 ```python
-class PowerSupply(DistributedStateMachine, domain="PSU"):           # PSU::PowerSupply
-class Gauge(DistributedStateMachine, domain="VAC", name="gauge"):     # VAC::gauge
-instance(Channel, name="ch03", number=3)                              # HV::ch03
+class PowerSupply(DistributedStateMachine, domain="PSU"): ...           # PSU::PowerSupply
+class Gauge(DistributedStateMachine, domain="VAC", name="gauge"): ...   # VAC::gauge
+class Channel(DistributedStateMachine, domain="HV"): ...
+instance(Channel, name="ch03", number=3)                                # HV::ch03
 ```
 
 The **domain** is the unit of deployment: `labfsm run lab.py --domain PSU` hosts every machine
@@ -57,6 +59,9 @@ of domain `PSU` found in `lab.py`. Put machines that must run on the same PC (be
 share an instrument bus, say) in the same domain. Each domain sends its own heartbeat.
 
 ## What a hosted machine gets
+
+The runtime surrounds each machine with a scheduler, which decides what it does next, a thread for your
+blocking code, and an outbox for what it publishes:
 
 ```mermaid
 flowchart LR
@@ -109,16 +114,19 @@ See [Rules and interlocks](guides/rules.md).
 ## Parameters
 
 `Monitored` values are polled from `read_x()`, or several at once from a method decorated
-with `@reads`; `Setting` values are validated, then written with `write_x(value)`. Both carry a unit, a quality (`ok`, `error`, `inactive`, `stale`) and a
-timestamp, and are published when they change. See [Parameters](guides/parameters.md).
+with `@reads`; `Setting` values are validated, then written with `write_x(value)`. Both carry a unit, a
+quality (`ok`, `error`, `inactive`, `stale`) and a timestamp, and are published when they change. See [Parameters](guides/parameters.md).
 
 ## Liveness: DEAD and UNKNOWN
+
+A **proxy** is a machine's view of another one. Besides the other's state, it knows how far that state can be
+trusted:
 
 ```mermaid
 stateDiagram-v2
     direction LR
     UNKNOWN --> alive : snapshot received
-    alive --> UNKNOWN : new incarnation, sequence gap, reconnection
+    alive --> UNKNOWN : process restarted, update missed, reconnection
     alive --> DEAD : 3 heartbeats missed / no responders
     DEAD --> UNKNOWN : heartbeat again
     UNKNOWN --> DEAD : snapshot failed
