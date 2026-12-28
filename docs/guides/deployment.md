@@ -182,6 +182,9 @@ sites from anywhere, and without protection such a page could send commands to
 answers only to `127.0.0.1`, `localhost` and `::1`, which defeats DNS rebinding, and
 requires the CSRF token its own pages carry.
 
+The UI may run in a process, or on a PC, of its own: `labfsm ui --bus nats://pc-a:4222`. Restarting it
+does not touch the machines; what was taken through it is free again some seconds later.
+
 The UI port also serves the [API](../reference/ui-api.md), so a script that reaches it can command
 the machines, as a browser can.
 

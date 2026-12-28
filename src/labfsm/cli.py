@@ -67,6 +67,42 @@ def _setup_logging(level: str) -> None:
     )
 
 
+def _site(path: Path | None) -> Path | None:
+    if path is not None and not (path / "index.html").is_file():
+        raise typer.BadParameter(f"{path} has no index.html")
+    return path
+
+
+UiPortOpt = Annotated[int, typer.Option("--ui-port", help="Overview UI port (all interfaces).")]
+UiHostOpt = Annotated[str, typer.Option("--ui-host", help="Overview bind address.")]
+UiReadOnlyOpt = Annotated[
+    bool,
+    typer.Option(
+        "--ui-read-only",
+        help="The overview shows everything but refuses commands (local view unaffected).",
+    ),
+]
+UiOriginOpt = Annotated[
+    list[str] | None,
+    typer.Option(
+        "--ui-origin",
+        help="Extra origin allowed to use the overview, e.g. a reverse proxy's "
+        "https://lab.example.org (repeatable).",
+    ),
+]
+UiDirOpt = Annotated[
+    Path | None,
+    typer.Option(
+        "--ui-dir",
+        help="Directory of a web site of your own to serve as the home page.",
+        exists=True,
+        file_okay=False,
+        callback=_site,
+    ),
+]
+PanelsOpt = Annotated[Path | None, typer.Option("--panels", help="Directory of HTML panels.")]
+
+
 @app.command()
 def run(
     file: Annotated[
@@ -83,31 +119,15 @@ def run(
         ),
     ] = None,
     ui: Annotated[bool, typer.Option("--ui", help="Serve the web UI.")] = False,
-    ui_port: Annotated[
-        int, typer.Option("--ui-port", help="Overview UI port (all interfaces).")
-    ] = 8080,
+    ui_port: UiPortOpt = 8080,
     local_port: Annotated[
         int | None, typer.Option("--local-port", help="Local expert UI port (127.0.0.1 only).")
     ] = None,
-    ui_host: Annotated[str, typer.Option("--ui-host", help="Overview bind address.")] = "0.0.0.0",
-    ui_read_only: Annotated[
-        bool,
-        typer.Option(
-            "--ui-read-only",
-            help="The overview shows everything but refuses commands (local view unaffected).",
-        ),
-    ] = False,
-    ui_origin: Annotated[
-        list[str] | None,
-        typer.Option(
-            "--ui-origin",
-            help="Extra origin allowed to use the overview, e.g. a reverse proxy's "
-            "https://lab.example.org (repeatable).",
-        ),
-    ] = None,
-    panels: Annotated[
-        Path | None, typer.Option("--panels", help="Directory of HTML panels.")
-    ] = None,
+    ui_host: UiHostOpt = "0.0.0.0",
+    ui_read_only: UiReadOnlyOpt = False,
+    ui_origin: UiOriginOpt = None,
+    ui_dir: UiDirOpt = None,
+    panels: PanelsOpt = None,
     config: Annotated[
         Path | None,
         typer.Option("--config", help="deploy.yaml", exists=True, dir_okay=False),
@@ -143,7 +163,7 @@ def run(
             url,
             hb,
             debug,
-            ui,
+            ui or ui_dir is not None,
             ui_host,
             ui_port,
             local_port or ui_port + 1,
@@ -151,6 +171,7 @@ def run(
             prometheus,
             ui_origin or [],
             ui_read_only,
+            ui_dir,
         )
     )
 
@@ -168,17 +189,14 @@ async def _run(
     prometheus: int | None = None,
     ui_origins: list[str] | None = None,
     ui_read_only: bool = False,
+    ui_dir: Path | None = None,
 ) -> None:
     from .runtime import DomainRuntime
     from .transport import make_transport
 
     runtime = DomainRuntime(make_transport(url), specs, hb_interval=hb, debug=debug)
     await runtime.start()
-    stop = asyncio.Event()
-    loop = asyncio.get_running_loop()
-    for sig in (signal.SIGINT, signal.SIGTERM):
-        with contextlib.suppress(NotImplementedError):
-            loop.add_signal_handler(sig, stop.set)
+    stop = _stop_signal()
     exporter = None
     if prometheus is not None:
         from .exporters import PrometheusExporter
@@ -197,6 +215,7 @@ async def _run(
             panels,
             allowed_origins=ui_origins or (),
             read_only=ui_read_only,
+            ui_dir=ui_dir,
         )
         host, port = ui_servers.overview_address
         print(
@@ -218,6 +237,75 @@ async def _run(
         if exporter is not None:
             await exporter.close()
         await runtime.stop()
+
+
+def _stop_signal() -> asyncio.Event:
+    """An event set by Ctrl+C or SIGTERM."""
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        with contextlib.suppress(NotImplementedError):
+            loop.add_signal_handler(sig, stop.set)
+    return stop
+
+
+@app.command()
+def ui(
+    bus: Annotated[
+        str, typer.Option("--bus", envvar="LABFSM_BUS", help="Bus URL (nats://host:port).")
+    ] = "nats://127.0.0.1:4222",
+    ui_port: UiPortOpt = 8080,
+    ui_host: UiHostOpt = "0.0.0.0",
+    ui_read_only: UiReadOnlyOpt = False,
+    ui_origin: UiOriginOpt = None,
+    ui_dir: UiDirOpt = None,
+    panels: PanelsOpt = None,
+    log_level: Annotated[
+        str, typer.Option("--log-level", help="Logging level (DEBUG, INFO, WARNING, ERROR).")
+    ] = "INFO",
+) -> None:
+    """Serve the web UI and its API without hosting machines."""
+    _setup_logging(log_level)
+    if bus.startswith(("http://", "https://", "memory://")):
+        raise typer.BadParameter(
+            "a UI server needs a bus shared with the machines: nats://host:port",
+            param_hint="--bus",
+        )
+    asyncio.run(_ui(bus, ui_host, ui_port, panels, ui_origin or [], ui_read_only, ui_dir))
+
+
+async def _ui(
+    url: str,
+    host: str,
+    port: int,
+    panels: Path | None,
+    origins: list[str],
+    read_only: bool,
+    ui_dir: Path | None,
+) -> None:
+    from .tree import Tree
+    from .ui.app import serve_ui
+
+    async with Tree.connect(url) as tree:
+        stop = _stop_signal()
+        servers = await serve_ui(
+            tree,
+            host,
+            port,
+            panels=panels,
+            allowed_origins=origins,
+            read_only=read_only,
+            ui_dir=ui_dir,
+        )
+        print(
+            f"labfsm: UI on http://{host}:{servers.overview_address[1]}/ for {url}",
+            file=sys.stderr,
+            flush=True,
+        )
+        try:
+            await stop.wait()
+        finally:
+            await servers.stop()
 
 
 # -- client commands --------------------------------------------------------------------------

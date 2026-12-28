@@ -453,3 +453,14 @@ build step.
 - Requests made after the connection was lost are refused. They used to wait for the next one, and a
   command carried out long after the click is a hazard. Those made while a page loads still wait.
 - `/static` is served with `Cache-Control: no-cache`: a new module must not meet an old one.
+
+## D30 — the interface can be replaced, and have its own process
+
+`--ui-dir` serves a site as the home page. The built-in pages are moved aside, not removed: they are the
+way to look at a machine that the site does not show. labfsm's own paths win over the site's, so that a
+site cannot hide the API; `static/` is shared, since many build tools use that name.
+
+`labfsm ui` hosts nothing, so an interface can be restarted without touching the hardware. It has no
+local expert view: that view shows what only the hosting process knows, and its protection is that one
+must be on that PC. A UI server in front of another one is refused: all its users would be one user to
+the second.

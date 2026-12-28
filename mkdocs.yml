@@ -142,6 +142,7 @@ nav:
       - Command-line program: examples/program.md
       - DAQ integration: examples/daq.md
       - The example lab: examples/lab.md
+      - A user interface from scratch: examples/custom_ui.md
   - Reference:
       - reference/index.md
       - Command line: reference/cli.md

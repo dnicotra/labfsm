@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import http.server
+import sys
 import threading
 from collections.abc import AsyncIterator, Iterator
 from functools import partial
@@ -12,8 +14,11 @@ from typing import Any
 
 import httpx
 import pytest
+from typer.testing import CliRunner
 
-from labfsm import DomainRuntime
+from labfsm import DomainRuntime, Tree
+from labfsm.cli import app
+from labfsm.transport import make_transport
 from labfsm.transport.memory import MemoryBus
 from labfsm.ui.app import UIServers, serve_ui
 
@@ -162,3 +167,105 @@ async def test_modules_are_served_as_javascript(runtime: DomainRuntime) -> None:
                 assert r.headers["cache-control"] == "no-cache"
     finally:
         await servers.stop()
+
+
+# -- a site of one's own as the home page -----------------------------------------------------
+
+
+async def test_ui_dir(runtime: DomainRuntime, tmp_path: Path) -> None:
+    site = tmp_path / "site"
+    for path, text in {
+        "index.html": "my home",
+        "help/index.html": "my help",
+        "static/main.js": "// mine",
+        "static/fsm.css": "mine, hidden by labfsm's",
+        ".env": "secret",
+        ".git/config": "secret",
+    }.items():
+        (site / path).parent.mkdir(parents=True, exist_ok=True)
+        (site / path).write_text(text)
+    (tmp_path / "outside.txt").write_text("secret")
+    servers = await serve_ui(runtime, "127.0.0.1", _free_port(), _free_port(), ui_dir=site)
+    try:
+        await eventually(lambda: "D::oven" in servers.bridge.names())
+        async with httpx.AsyncClient(base_url=base(servers), follow_redirects=True) as http:
+
+            async def text(path: str) -> str:
+                return (await http.get(path)).text
+
+            assert await text("/") == "my home"
+            assert await text("/help") == "my help"
+            assert await text("/static/main.js") == "// mine"
+            assert "mine" not in await text("/static/fsm.css")
+            for path in ("/nothing", "/.env", "/.git/config", "/%2e%2e/outside.txt", "/static/.x"):
+                assert (await http.get(path)).status_code == 404
+            # the built-in pages and the API keep their places
+            assert "D::oven" in await text("/tree")
+            assert "sm-machine" in await text("/m/D::oven")
+            assert (await http.get("/api/v1")).json()["machines"] == ["D::oven"]
+        async with httpx.AsyncClient() as http:  # the local view is not replaced
+            r = await http.get(base(servers, local=True) + "/local")
+            assert "LOCAL EXPERT VIEW" in r.text
+    finally:
+        await servers.stop()
+
+
+async def test_ui_dir_needs_a_home_page(runtime: DomainRuntime, tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match=r"no index\.html"):
+        await serve_ui(runtime, port=_free_port(), local_port=_free_port(), ui_dir=tmp_path)
+
+
+async def test_example_from_scratch_served_for_a_tree() -> None:
+    """The example's page, from a UI server that hosts no machine."""
+    async with Tree.local(Oven, hb_interval=0.1) as tree:
+        example = Path(__file__).parent.parent / "examples" / "custom_ui"
+        servers = await serve_ui(tree, "127.0.0.1", _free_port(), ui_dir=example)
+        try:
+            assert servers.local is None
+            async with browser_page(base(servers) + "/") as page:
+                card = page.locator("article")
+                await card.locator("button", has_text="start").click()
+                await page.wait_for_function("message.textContent.includes('minutes')")
+                await (await tree.get("D::oven")).send("start", minutes=1)
+                await card.locator("button", has_text="stop").click()
+                await page.wait_for_function(
+                    "document.querySelector('.state').textContent === 'off'"
+                )
+                assert "power" in await card.inner_text()
+        finally:
+            await servers.stop()
+
+
+@pytest.mark.nats
+async def test_ui_command(nats_server: Any) -> None:
+    runtime = DomainRuntime(make_transport(nats_server.url), [Oven], hb_interval=0.1)
+    await runtime.start()
+    port = _free_port()
+    proc = await asyncio.create_subprocess_exec(
+        sys.executable, "-m", "labfsm.cli", "ui", "--bus", nats_server.url,
+        "--ui-port", str(port), "--ui-host", "127.0.0.1",
+        stderr=asyncio.subprocess.PIPE,
+    )  # fmt: skip
+    try:
+        async with Tree.connect(f"http://127.0.0.1:{port}", initial_connect_timeout=20) as tree:
+            async for change in tree.watch("D::oven"):
+                if change.kind == "snapshot":
+                    break
+            assert await (await tree.get("D::oven")).send("start", minutes=1) == "on"
+    finally:
+        proc.terminate()
+        await proc.communicate()
+        await runtime.stop()
+    if sys.platform != "win32":
+        assert proc.returncode == 0
+
+
+@pytest.mark.parametrize("bus", ["memory://", "http://127.0.0.1:8080"])
+def test_ui_command_needs_a_shared_bus(bus: str) -> None:
+    result = CliRunner().invoke(app, ["ui", "--bus", bus])
+    assert result.exit_code == 2
+
+
+def test_cli_ui_dir_needs_a_home_page(tmp_path: Path) -> None:
+    result = CliRunner().invoke(app, ["ui", "--ui-dir", str(tmp_path)])
+    assert result.exit_code == 2
