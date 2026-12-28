@@ -32,7 +32,7 @@ from .readers import reads
 from .rules import Lambda as predicate
 from .rules import Predicate
 from .runtime import DomainRuntime, ParameterChange
-from .tree import Tree
+from .tree import Change, Tree
 
 __version__ = "1.0.0"
 
@@ -41,6 +41,7 @@ __all__ = [
     "UNKNOWN",
     "Arg",
     "ArgumentRejected",
+    "Change",
     "Child",
     "Children",
     "CommandInterrupted",

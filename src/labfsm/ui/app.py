@@ -10,8 +10,8 @@ Two apps share one :class:`UIBridge`:
   actions (force state, force-take, poll interval, driver reconnect). The overview app has
   no route to it.
 
-The browser never talks to the bus: it talks JSON over ``/ws`` to the bridge, which
-subscribes to exactly the machines the open page displays.
+Browsers and other clients never talk to the bus: they talk JSON to the bridge, through the
+public API of :mod:`labfsm.ui.api` (decision D27). The built-in pages are one of its clients.
 
 Both apps refuse cross-site requests (:mod:`labfsm.ui.security`, decision D18), so that a web
 page from elsewhere, open in a browser on a lab PC, cannot drive the machines.
@@ -34,15 +34,16 @@ from typing import TYPE_CHECKING, Any
 
 import uvicorn
 from fastapi import FastAPI, Form, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from ..errors import DistError
+from ..errors import DistError, UnknownMachine
 from ..messages import ParamValue
 from ..proxies import DEAD, UNKNOWN, Directory, MachineHandle, RemoteMachine
 from ..runtime import short_repr
-from .diagram import render_svg
+from .api import API_VERSION, USER_HEADER, api_router, error_json
 from .panels import load_html_panels
 from .security import OriginGuard, new_token
 
@@ -60,32 +61,51 @@ FAULT_STATES = {"fault", "error", "tripped", "alarm", "interlock", DEAD}
 
 OVERVIEW_CONTROLS = {"exclude", "include", "manual", "abort"}
 MUTATING_OPS = {"send", "set", "control", "take", "release"}
-"""WebSocket operations refused by a read-only overview."""
+"""Operations refused by a read-only overview."""
 LOCAL_CONTROLS = OVERVIEW_CONTROLS | {"force_state", "set_poll", "reconnect"}
+
+MAX_USER = 64
+"""Longest user name a client may announce."""
 
 _PANEL_FOR = re.compile(r"<sm-panel\b[^>]*\bfor=\"([^\"]+)\"", re.IGNORECASE)
 
 
 UI_MAX_VALUE = 64 * 1024
-"""Encoded values larger than this reach browsers as a placeholder, not as data."""
+"""Encoded values larger than this are announced by their size only: a client that wants one
+asks for it (``GET .../params/<param>``)."""
 
 
-def _param_json(p: ParamValue) -> dict[str, Any]:
-    if p.size > UI_MAX_VALUE:
-        v: Any = {"__large__": p.size}  # not decoded here, not sent to the browser
-    else:
-        v = _json(p.value)
-    return {"v": v, "q": "stale" if p.omitted else p.quality, "ts": p.ts, "e": p.error}
+def param_json(p: ParamValue, *, full: bool = False) -> dict[str, Any]:
+    """A parameter as the API shows it.
+
+    Args:
+        p: The parameter's value.
+        full: Include the value even if it is large.
+    """
+    large = p.size > UI_MAX_VALUE and not full  # then not even decoded
+    out = {
+        "value": None if large else to_json(p.value),
+        "quality": "stale" if p.omitted else p.quality,
+        "ts": p.ts,
+        "error": p.error,
+    }
+    if large:
+        out["size"] = p.size
+    return out
 
 
-def _json(value: Any) -> Any:
-    """Make msgpack-decoded values JSON-safe."""
+def to_json(value: Any) -> Any:
+    """Make msgpack-decoded values JSON-safe.
+
+    Args:
+        value: The value; bytes become hexadecimal text, NaN and infinities ``None``.
+    """
     if isinstance(value, bytes):
         return value.hex()
     if isinstance(value, dict):
-        return {str(k): _json(v) for k, v in value.items()}
+        return {str(k): to_json(v) for k, v in value.items()}
     if isinstance(value, list | tuple):
-        return [_json(v) for v in value]
+        return [to_json(v) for v in value]
     if isinstance(value, float) and (value != value or value in (float("inf"), float("-inf"))):
         return None
     return value
@@ -93,12 +113,15 @@ def _json(value: Any) -> Any:
 
 @dataclass(eq=False)
 class Connection:
-    """One browser WebSocket."""
+    """One client WebSocket."""
 
     ws: WebSocket
     local: bool
     user: str
     subs: set[str] = field(default_factory=set)
+    """Machines asked for."""
+    live: set[str] = field(default_factory=set)
+    """Machines whose description was sent: their changes follow."""
     all: bool = False
     queue: asyncio.Queue[dict[str, Any]] = field(default_factory=asyncio.Queue)
 
@@ -152,12 +175,14 @@ class UIBridge:
     async def start(self) -> None:
         """Start listening to the directory and watching the panels directory."""
         self.directory.add_listener(self._on_change)
+        self.directory.add_name_listener(self._on_name)
         self._scan_panels()
         self._task = asyncio.get_running_loop().create_task(self._watch_panels())
 
     async def close(self) -> None:
         """Stop."""
         self.directory.remove_listener(self._on_change)
+        self.directory.remove_name_listener(self._on_name)
         if self._task is not None:
             self._task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -189,7 +214,7 @@ class UIBridge:
             changed = self._scan_panels()
             if changed:
                 log.info("panels changed: %s", ", ".join(sorted(changed)))
-                self._broadcast({"t": "reload", "panels": sorted(changed)})
+                self._broadcast({"type": "reload", "panels": sorted(changed)})
 
     def panel_for(self, machine: str) -> str | None:
         """Stem of an HTML panel declaring ``<sm-panel for="machine">``, if any.
@@ -214,36 +239,42 @@ class UIBridge:
         return list(self.runtime.hosts) if self.runtime is not None else []
 
     def machine_msg(self, remote: RemoteMachine, with_meta: bool = True) -> dict[str, Any]:
-        """Full description of a machine for the browser.
+        """Full description of a machine for a client.
 
         Args:
             remote: The tracked view of the machine.
             with_meta: Include its static metadata (states, events, parameters, panel).
         """
-        return {
-            "t": "machine",
-            "name": remote.name,
+        msg = {
+            "type": "machine",
+            "machine": remote.name,
             "state": remote.state,
             "owner": remote.owner,
             "excluded": list(remote.excluded),
             "manual": remote.manual,
-            "allowed": list(remote.allowed_events),
-            "params": {n: _param_json(p) for n, p in remote.params.items()},
-            "meta": remote.meta.model_dump(mode="json") if (with_meta and remote.meta) else None,
+            "allowed_events": list(remote.allowed_events),
+            "params": {n: param_json(p) for n, p in remote.params.items()},
             "hosted": remote.name in self.hosted(),
         }
+        if with_meta and remote.meta is not None:
+            msg["meta"] = remote.meta.model_dump(mode="json")
+        return msg
+
+    def _on_name(self, name: str) -> None:
+        if any(conn.all for conn in self.connections):
+            self.directory.get(name)  # its first snapshot is sent as a "machine" message
 
     def _on_change(self, remote: RemoteMachine, kind: str) -> None:
         if kind == "state":
             tr = remote.last_transition
             msg: dict[str, Any] = {
-                "t": "state",
-                "name": remote.name,
+                "type": "state",
+                "machine": remote.name,
                 "state": remote.state,
                 "owner": remote.owner,
                 "excluded": list(remote.excluded),
                 "manual": remote.manual,
-                "allowed": list(remote.allowed_events),
+                "allowed_events": list(remote.allowed_events),
                 "event": tr.event if tr else None,
                 "source": tr.source if tr else None,
                 "sender": tr.sender if tr else None,
@@ -254,14 +285,14 @@ class UIBridge:
                 del self.log_entries[:-200]
         elif kind == "param":
             msg = {
-                "t": "params",
-                "name": remote.name,
-                "params": {n: _param_json(p) for n, p in remote.params.items()},
+                "type": "params",
+                "machine": remote.name,
+                "params": {n: param_json(remote.params[n]) for n in remote.changed_params},
             }
         else:  # dead, unknown, resync
             msg = self.machine_msg(remote, with_meta=kind == "resync")
         for conn in list(self.connections):
-            if conn.all or remote.name in conn.subs:
+            if conn.all or remote.name in conn.live:
                 conn.queue.put_nowait(msg)
 
     def _broadcast(self, msg: dict[str, Any]) -> None:
@@ -271,14 +302,14 @@ class UIBridge:
     # -- WebSocket ----------------------------------------------------------------------
 
     async def handle(self, ws: WebSocket, local: bool) -> None:
-        """Serve one browser connection.
+        """Serve one client connection.
 
         Args:
-            ws: The browser's WebSocket, not yet accepted.
+            ws: The client's WebSocket, not yet accepted.
             local: Whether it is a local-view connection (acts as ``local@<host>``).
         """
         await ws.accept()
-        conn = Connection(ws, local, self.local_user if local else self.default_user(ws))
+        conn = Connection(ws, local, self.local_user if local else self.default_user(ws.client))
         self.connections.add(conn)
         sender = asyncio.get_running_loop().create_task(self._sender(conn))
         read_only = self.read_only and not local
@@ -286,16 +317,25 @@ class UIBridge:
             await ws.send_text(
                 json.dumps(
                     {
-                        "t": "hello",
+                        "type": "hello",
+                        "api": API_VERSION,
                         "user": conn.user,
                         "local": local,
                         "read_only": read_only,
-                        "names": self.names(),
+                        "machines": self.names(),
                     }
                 )
             )
             while True:
-                msg = json.loads(await ws.receive_text())
+                try:
+                    msg = json.loads(await ws.receive_text())
+                    if not isinstance(msg, dict):
+                        raise ValueError("a message is a JSON object")
+                except ValueError as err:
+                    conn.queue.put_nowait(
+                        {"type": "reply", "id": None, "ok": False, **error_json(err)}
+                    )
+                    continue
                 asyncio.get_running_loop().create_task(self._dispatch(conn, msg))
         except (WebSocketDisconnect, RuntimeError):
             pass
@@ -318,99 +358,137 @@ class UIBridge:
             result = await self._op(conn, op, msg)
             if rid is not None:
                 conn.queue.put_nowait(
-                    {"t": "reply", "id": rid, "ok": True, "result": _json(result)}
+                    {"type": "reply", "id": rid, "ok": True, "result": to_json(result)}
                 )
         except Exception as err:
-            if not isinstance(err, DistError | ValueError | KeyError | TimeoutError):
-                from statemachine.exceptions import StateMachineError
-
-                if not isinstance(err, StateMachineError | ExceptionGroup):
-                    log.exception("UI operation %s failed", op)
+            self.log_unexpected(op, err)
             if rid is not None:
-                conn.queue.put_nowait(
-                    {
-                        "t": "reply",
-                        "id": rid,
-                        "ok": False,
-                        "error_type": type(err).__name__,
-                        "error": str(err),
-                    }
-                )
+                conn.queue.put_nowait({"type": "reply", "id": rid, "ok": False, **error_json(err)})
 
-    def _handle(self, conn: Connection, name: str) -> MachineHandle:
-        user = conn.user
+    def log_unexpected(self, op: str | None, err: Exception) -> None:
+        """Log an error that no client can be blamed for.
+
+        Args:
+            op: The operation that failed.
+            err: What it raised.
+        """
+        from statemachine.exceptions import StateMachineError
+
+        expected = DistError | ValueError | KeyError | TypeError | TimeoutError | PermissionError
+        if not isinstance(err, expected | StateMachineError | ExceptionGroup):
+            log.error("UI operation %s failed", op, exc_info=err)
+
+    def _handle(self, user: str, name: str) -> MachineHandle:
+        if name not in self.names():  # do not start tracking a typo
+            raise UnknownMachine(f"unknown machine {name}")
         return MachineHandle(self.directory.get(name), user, lambda: user)
 
-    def default_user(self, ws: WebSocket) -> str:
-        """The name an overview browser starts as: ``ui@<its address>``, so that one
+    def default_user(self, client: Any) -> str:
+        """The name an overview client starts as: ``ui@<its address>``, so that one
         browser's ownership keeps the others out (unless they type the owner's name: this
         is a guard against accidents, not an authentication).
 
         Args:
-            ws: The browser's WebSocket.
+            client: The ``client`` of its request or WebSocket.
         """
         if self.fixed_user:
             return self.fixed_user
-        client = ws.client.host if ws.client is not None else "unknown"
-        return f"ui@{client}"
+        return f"ui@{client.host if client is not None else 'unknown'}"
 
     async def _op(self, conn: Connection, op: str | None, msg: dict[str, Any]) -> Any:
-        if op in MUTATING_OPS and self.read_only and not conn.local:
-            raise PermissionError("this overview is read-only (labfsm run --ui-read-only)")
+        """The operations that concern the connection; the others are :meth:`operate`'s."""
         if op == "user":
             if not conn.local and msg.get("user"):
-                conn.user = str(msg["user"])[:64]
+                conn.user = str(msg["user"])[:MAX_USER]
             return conn.user
-        if op == "names":
+        if op in ("watch", "unwatch"):
+            machines = msg.get("machines")
+            if machines != "*" and not (
+                isinstance(machines, list) and all(isinstance(m, str) for m in machines)
+            ):
+                raise ValueError('machines must be a list of machine names, or "*"')
+            if op == "unwatch":
+                if machines == "*":
+                    conn.all = False
+                else:
+                    conn.subs.difference_update(machines)
+                    conn.live.difference_update(machines)
+            elif machines == "*":
+                conn.all = True
+                for name in self.names():
+                    conn.queue.put_nowait(self.machine_msg(self.directory.get(name)))
+            else:
+                conn.subs.update(machines)
+                await asyncio.gather(*(self._watch(conn, name) for name in machines))
+            return None
+        return await self.operate(op, msg, user=conn.user, local=conn.local)
+
+    async def _watch(self, conn: Connection, name: str) -> None:
+        remote = self.directory.get(name)
+        await remote.wait_ready(2.0)
+        if name in conn.subs:  # not unwatched meanwhile
+            conn.live.add(name)
+            conn.queue.put_nowait(self.machine_msg(remote))
+
+    async def operate(self, op: str | None, msg: dict[str, Any], *, user: str, local: bool) -> Any:
+        """Run one operation of the API for a client, on the WebSocket or over HTTP.
+
+        Args:
+            op: Name of the operation.
+            msg: Its fields.
+            user: Name the client acts as.
+            local: Whether the client uses the local expert view.
+        """
+        if op in MUTATING_OPS and self.read_only and not local:
+            raise PermissionError("this overview is read-only (labfsm run --ui-read-only)")
+        if op == "machines":
             return self.names()
-        if op == "sub":
-            for name in msg.get("names", []):
-                conn.subs.add(name)
-                remote = self.directory.get(name)
-                if not remote._ready.is_set():
-                    await remote.wait_ready(2.0)
-                conn.queue.put_nowait(self.machine_msg(remote))
-            return None
-        if op == "unsub":
-            for name in msg.get("names", []):
-                conn.subs.discard(name)
-            return None
-        if op == "sub_all":
-            conn.all = True
-            for name in self.names():
-                conn.queue.put_nowait(self.machine_msg(self.directory.get(name), with_meta=False))
-            return self.log_entries[-50:]
-        name = str(msg.get("name", ""))
+        if op == "log":
+            return list(self.log_entries)
+        if op not in MUTATING_OPS | {"why"}:
+            raise ValueError(f"unknown operation {op!r}")
+        name = _text(msg, "machine")
+        handle = self._handle(user, name)
+        timeout = float(msg.get("timeout") or 10)
+        args = msg.get("args") or {}
+        if not isinstance(args, dict):
+            raise ValueError("args must be an object")
+        if op == "why":
+            event = msg.get("event")
+            reply = await handle.why(None if event is None else str(event), timeout=timeout)
+            return reply.model_dump(mode="json", exclude={"error"})
         if op == "send":
-            handle = self._handle(conn, name)
-            return await handle.send(
-                str(msg["event"]),
-                timeout=float(msg.get("timeout", 10)),
-                **dict(msg.get("kwargs") or {}),
-            )
+            return await handle.send(_text(msg, "event"), timeout=timeout, **args)
         if op == "set":
-            handle = self._handle(conn, name)
-            return await handle.params[str(msg["param"])].set(msg.get("value"))
+            if "value" not in msg:
+                raise ValueError("missing 'value'")
+            return await handle.params[_text(msg, "param")].set(msg["value"], timeout=timeout)
         if op == "control":
-            action = str(msg["action"])
-            allowed = LOCAL_CONTROLS if conn.local else OVERVIEW_CONTROLS
-            if action not in allowed:
-                raise PermissionError(f"{action!r} is only available in the local view")
+            action = _text(msg, "action")
+            if action not in (LOCAL_CONTROLS if local else OVERVIEW_CONTROLS):
+                if action in LOCAL_CONTROLS:
+                    raise PermissionError(f"{action!r} is only available in the local view")
+                raise ValueError(f"unknown action {action!r}")
             if action == "force_state":
-                log.warning("UI %s forces %s to %s", conn.user, name, msg.get("kwargs"))
-            return await self._handle(conn, name).control(action, **dict(msg.get("kwargs") or {}))
+                log.warning("UI %s forces %s to %s", user, name, args)
+            return await handle.control(action, timeout=timeout, **args)
         if op == "take":
             force = bool(msg.get("force"))
-            if force and not conn.local:
+            if force and not local:
                 raise PermissionError("force-take is only available in the local view")
             if force:
-                log.warning("UI %s force-takes %s", conn.user, name)
-            await self.ownership.take(name, conn.user, force=force)
-            return conn.user
-        if op == "release":
-            await self.ownership.release(name, conn.user, force=conn.local)
-            return None
-        raise ValueError(f"unknown operation {op!r}")
+                log.warning("UI %s force-takes %s", user, name)
+            await self.ownership.take(name, user, force=force)
+            return user
+        await self.ownership.release(name, user, force=local)
+        return None
+
+
+def _text(msg: dict[str, Any], key: str) -> str:
+    value = msg.get(key)
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"missing {key!r}")
+    return value
 
 
 # -- apps -------------------------------------------------------------------------------------
@@ -425,8 +503,8 @@ def create_app(bridge: UIBridge, *, local: bool, allowed_origins: Sequence[str] 
     Args:
         bridge: The bridge both apps share.
         local: Build the local expert app instead of the overview.
-        allowed_origins: Extra origins the overview accepts, such as a reverse proxy's
-            public ``https://lab.example.org``.
+        allowed_origins: Extra origins whose pages may use the overview and its API, such as
+            a reverse proxy's public ``https://lab.example.org``.
     """
     app = FastAPI(title=bridge.title, docs_url=None, redoc_url=None, openapi_url=None)
     token = new_token() if local else None
@@ -436,6 +514,14 @@ def create_app(bridge: UIBridge, *, local: bool, allowed_origins: Sequence[str] 
         token=token,
         allowed_origins=() if local else allowed_origins,
     )
+    if allowed_origins and not local:
+        # outermost: also lets their pages read a refusal
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=[o.strip().rstrip("/").lower() for o in allowed_origins],
+            allow_methods=["GET", "POST", "PUT", "DELETE"],
+            allow_headers=["Content-Type", USER_HEADER],
+        )
     templates = Jinja2Templates(directory=str(HERE / "templates"))
     app.mount("/static", StaticFiles(directory=str(HERE / "static")), name="static")
 
@@ -469,24 +555,6 @@ def create_app(bridge: UIBridge, *, local: bool, allowed_origins: Sequence[str] 
 
         return FileResponse(target, headers={"Cache-Control": "no-cache"})
 
-    @app.get("/diagram/{name}.svg")
-    async def diagram(name: str) -> Response:
-        remote = remote_or_404(name)
-        await remote.wait_ready(2.0)
-        if remote.meta is None:
-            raise HTTPException(404, "no metadata yet")
-        return Response(render_svg(remote.meta), media_type="image/svg+xml")
-
-    @app.get("/api/names")
-    async def api_names() -> JSONResponse:
-        return JSONResponse(bridge.names())
-
-    @app.get("/api/machine/{name}")
-    async def api_machine(name: str) -> JSONResponse:
-        remote = remote_or_404(name)
-        await remote.wait_ready(2.0)
-        return JSONResponse(bridge.machine_msg(remote))
-
     @app.get("/m/{name}", response_class=HTMLResponse)
     async def machine_page(request: Request, name: str) -> HTMLResponse:
         remote_or_404(name)
@@ -509,9 +577,7 @@ def create_app(bridge: UIBridge, *, local: bool, allowed_origins: Sequence[str] 
             raise HTTPException(404)
         return page(request, "panel.html", panel=bridge.panels[stem], stem=stem)
 
-    @app.websocket("/ws")
-    async def ws(websocket: WebSocket) -> None:
-        await bridge.handle(websocket, local)
+    app.include_router(api_router(bridge, local=local))
 
     def overview_rows() -> list[dict[str, Any]]:
         rows = []

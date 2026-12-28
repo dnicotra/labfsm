@@ -177,10 +177,13 @@ Within the network, the guards are:
 
 What the UI does protect against is **other web pages**. A browser on a lab PC also opens
 sites from anywhere, and without protection such a page could send commands to
-`ws://127.0.0.1:8081/ws` or post forms to the local view. Both views refuse requests whose
+`ws://127.0.0.1:8081/api/v1/ws` or post forms to the local view. Both views refuse requests whose
 `Origin` is another site (HTTP 403, logged as "UI refused ..."); the local view also
 answers only to `127.0.0.1`, `localhost` and `::1`, which defeats DNS rebinding, and
 requires the CSRF token its own pages carry.
+
+The UI port also serves the [API](../reference/ui-api.md), so a script that reaches it can command
+the machines, as a browser can.
 
 Behind a **reverse proxy** (TLS, a nicer name) that rewrites the `Host` header, the
 browser's `Origin` (`https://lab.example.org`) no longer matches what labfsm sees. Allow it:

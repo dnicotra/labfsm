@@ -60,9 +60,9 @@ class WS:
 
     @classmethod
     async def open(cls, servers: UIServers, local: bool = False) -> WS:
-        url = base(servers, local).replace("http", "ws") + "/ws"
+        url = base(servers, local).replace("http", "ws") + "/api/v1/ws"
         ws = cls(await websockets.connect(url))
-        hello = await ws.recv(lambda m: m["t"] == "hello")
+        hello = await ws.recv(lambda m: m["type"] == "hello")
         assert hello["local"] is local
         return ws
 
@@ -81,7 +81,7 @@ class WS:
         rid = self.next
         self.next += 1
         await self.conn.send(json.dumps({"op": op, "id": rid, **fields}))
-        return await self.recv(lambda m: m["t"] == "reply" and m["id"] == rid)
+        return await self.recv(lambda m: m["type"] == "reply" and m["id"] == rid)
 
     async def close(self) -> None:
         await self.conn.close()
@@ -109,18 +109,18 @@ async def test_local_view_is_loopback_only(ui: UIServers) -> None:
 async def test_buttons_follow_allowed_events(ui: UIServers) -> None:
     ws = await WS.open(ui)
     try:
-        await ws.call("sub", names=["PSU::PowerSupply"])
-        m = await ws.recv(lambda m: m["t"] == "machine" and m["name"] == "PSU::PowerSupply")
-        assert m["state"] == "off" and m["allowed"] == ["switch_on"]
+        await ws.call("watch", machines=["PSU::PowerSupply"])
+        m = await ws.recv(lambda m: m["type"] == "machine" and m["machine"] == "PSU::PowerSupply")
+        assert m["state"] == "off" and m["allowed_events"] == ["switch_on"]
         assert m["meta"]["panel"]["title"] == "Bench PSU"
-        reply = await ws.call("send", name="PSU::PowerSupply", event="switch_on")
+        reply = await ws.call("send", machine="PSU::PowerSupply", event="switch_on")
         assert reply["ok"] and reply["result"] == "on"
-        st = await ws.recv(lambda m: m["t"] == "state" and m["state"] == "on")
+        st = await ws.recv(lambda m: m["type"] == "state" and m["state"] == "on")
         # the library lists the automatic "trip" too; buttons leave automatic events out
         auto = set(m["meta"]["automatic"])
-        assert [e for e in st["allowed"] if e not in auto] == ["switch_off"]
-        assert "trip" in st["allowed"]
-        reply = await ws.call("send", name="PSU::PowerSupply", event="reset")
+        assert [e for e in st["allowed_events"] if e not in auto] == ["switch_off"]
+        assert "trip" in st["allowed_events"]
+        reply = await ws.call("send", machine="PSU::PowerSupply", event="reset")
         assert not reply["ok"] and reply["error_type"] == "TransitionNotAllowed"
     finally:
         await ws.close()
@@ -129,10 +129,10 @@ async def test_buttons_follow_allowed_events(ui: UIServers) -> None:
 async def test_setting_rejects_out_of_range(ui: UIServers) -> None:
     ws = await WS.open(ui)
     try:
-        reply = await ws.call("set", name="PSU::PowerSupply", param="v_set", value=99)
+        reply = await ws.call("set", machine="PSU::PowerSupply", param="v_set", value=99)
         assert not reply["ok"] and reply["error_type"] == "SettingRejected"
         assert "outside range" in reply["error"]
-        reply = await ws.call("set", name="PSU::PowerSupply", param="v_set", value=12)
+        reply = await ws.call("set", machine="PSU::PowerSupply", param="v_set", value=12)
         assert reply["ok"] and reply["result"] == 12.0
     finally:
         await ws.close()
@@ -143,13 +143,13 @@ async def test_overview_cannot_use_expert_actions(ui: UIServers) -> None:
     local = await WS.open(ui, local=True)
     try:
         reply = await ws.call(
-            "control", name="PSU::PowerSupply", action="force_state", kwargs={"state": "fault"}
+            "control", machine="PSU::PowerSupply", action="force_state", args={"state": "fault"}
         )
         assert not reply["ok"] and reply["error_type"] == "PermissionError"
-        reply = await ws.call("take", name="PSU::PowerSupply", force=True)
+        reply = await ws.call("take", machine="PSU::PowerSupply", force=True)
         assert not reply["ok"]
         reply = await local.call(
-            "control", name="PSU::PowerSupply", action="force_state", kwargs={"state": "fault"}
+            "control", machine="PSU::PowerSupply", action="force_state", args={"state": "fault"}
         )
         assert reply["ok"]
     finally:
@@ -163,12 +163,12 @@ async def test_ownership_through_the_ui(ui: UIServers) -> None:
     try:
         await alice.call("user", user="alice")
         await bob.call("user", user="bob")
-        assert (await alice.call("take", name="LAB::Measurement"))["ok"]
+        assert (await alice.call("take", machine="LAB::Measurement"))["ok"]
         await asyncio.sleep(0.2)
-        reply = await bob.call("send", name="PSU::PowerSupply", event="switch_on")
+        reply = await bob.call("send", machine="PSU::PowerSupply", event="switch_on")
         assert not reply["ok"] and reply["error_type"] == "NotOwner"
-        assert (await alice.call("send", name="PSU::PowerSupply", event="switch_on"))["ok"]
-        assert (await alice.call("release", name="LAB::Measurement"))["ok"]
+        assert (await alice.call("send", machine="PSU::PowerSupply", event="switch_on"))["ok"]
+        assert (await alice.call("release", machine="LAB::Measurement"))["ok"]
     finally:
         await alice.close()
         await bob.close()
@@ -186,7 +186,7 @@ async def test_panels_override_and_overview_synoptic(ui: UIServers) -> None:
         assert '<sm-machine machine="PSU::PowerSupply">' in psu  # level 2 (Panel layout)
         frag = (await http.get(base(ui) + "/fragment/machine/TEMP::Chiller")).text
         assert 'for="TEMP::Chiller"' in frag
-        svg = await http.get(base(ui) + "/diagram/PSU::PowerSupply.svg")
+        svg = await http.get(base(ui) + "/api/v1/machines/PSU::PowerSupply/diagram.svg")
         assert svg.headers["content-type"].startswith("image/svg+xml")
         assert 'data-state="fault"' in svg.text
         include = await http.get(base(ui) + "/panels/hv_row.html")
@@ -202,12 +202,12 @@ async def test_hot_reload(ui: UIServers) -> None:
         path = ui.bridge.panels_dir / "chiller.html"
         await asyncio.sleep(0.05)
         path.write_text(path.read_text().replace("Chiller (custom panel)", "Edited chiller"))
-        msg = await ws.recv(lambda m: m["t"] == "reload", timeout=3)
+        msg = await ws.recv(lambda m: m["type"] == "reload", timeout=3)
         assert msg["panels"] == ["chiller"]
         async with httpx.AsyncClient() as http:
             assert "Edited chiller" in (await http.get(base(ui) + "/m/TEMP::Chiller")).text
         (ui.bridge.panels_dir / "extra.html").write_text("<sm-panel title='new one'></sm-panel>")
-        await ws.recv(lambda m: m["t"] == "reload" and m["panels"] == ["extra"], timeout=3)
+        await ws.recv(lambda m: m["type"] == "reload" and m["panels"] == ["extra"], timeout=3)
         async with httpx.AsyncClient() as http:
             assert "new one" in (await http.get(base(ui) + "/p/extra")).text
     finally:

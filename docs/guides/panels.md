@@ -2,7 +2,8 @@
 
 `labfsm run FILE --ui` serves a web UI from the runtime process. Out of the box, every machine
 gets a usable panel. When you want more, there are two more levels — each overrides the
-one before:
+one before (for an interface that is not labfsm's at all, see
+[Your own interface](custom-ui.md)):
 
 1. **Generated** — automatic, from the class.
 2. **Per-machine layout** — a `Panel` class next to the machine, in Python.

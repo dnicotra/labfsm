@@ -80,7 +80,9 @@ from labfsm import (
 
 ::: labfsm.Tree
     options:
-      members: [local, connect, start, close, get, names, machine, host, take, release, exclude, include, set_manual, kill, revive, disconnect, reconnect, settle]
+      members: [local, connect, start, close, get, names, watch, machine, host, take, release, exclude, include, set_manual, kill, revive, disconnect, reconnect, settle]
+
+::: labfsm.Change
 
 ::: labfsm.MachineHandle
     options:

@@ -1,5 +1,6 @@
 /* labfsm browser client.
  *
+ * A client of the public API (/api/v1, docs/reference/ui-api.md), like any other.
  * One WebSocket per page (to the bridge, never to the bus), reference-counted
  * subscriptions per machine, and the <sm-*> custom elements used by generated panels,
  * per-machine Panel layouts and free HTML panels. No build step.
@@ -22,9 +23,6 @@
 
   function fmt(value, format) {
     if (value === null || value === undefined) return "—";
-    if (typeof value === "object" && value.__large__ !== undefined) {
-      return `large value (${(value.__large__ / 1e6).toFixed(2)} MB, not shown)`;
-    }
     if (typeof value === "object") {
       const text = JSON.stringify(value);
       return text.length > 120 ? text.slice(0, 117) + "..." : text;
@@ -44,6 +42,12 @@
     if (typeof value === "number") return Number.isInteger(value) ? String(value) : Number(value.toPrecision(6)).toString();
     if (typeof value === "boolean") return value ? "on" : "off";
     return String(value);
+  }
+
+  /* The value of a parameter as text; a large one comes as its size only. */
+  function shown(pv, format) {
+    if (pv.size !== undefined) return `large value (${(pv.size / 1e6).toFixed(2)} MB, not shown)`;
+    return fmt(pv.value, format);
   }
 
   function stateClasses(state) {
@@ -78,7 +82,7 @@
 
   class Client {
     constructor() {
-      this.machines = new Map(); // name -> {name,state,owner,excluded,manual,allowed,params,meta}
+      this.machines = new Map(); // name -> the latest "machine" message, kept up to date
       this.listeners = new Map(); // name -> Set(fn)
       this.allListeners = new Set();
       this.pending = new Map();
@@ -93,15 +97,15 @@
 
     connect() {
       const proto = location.protocol === "https:" ? "wss" : "ws";
-      const ws = new WebSocket(`${proto}://${location.host}/ws`);
+      const ws = new WebSocket(`${proto}://${location.host}/api/v1/ws`);
       this.ws = ws;
       ws.onopen = () => {
         document.body.classList.remove("sm-offline");
         const stored = localStorage.getItem("fsm-user");
         if (stored) this.raw({ op: "user", user: stored });
         const names = [...this.listeners.keys()];
-        if (names.length) this.raw({ op: "sub", names });
-        if (this.wantAll) this.request("sub_all").then((log) => this.emitAll({ t: "log", entries: log }));
+        if (names.length) this.raw({ op: "watch", machines: names });
+        if (this.wantAll) this.watchAll();
         const q = this.queue;
         this.queue = [];
         for (const m of q) this.raw(m);
@@ -128,20 +132,20 @@
       });
     }
 
-    send(name, event, kwargs = {}) { return this.request("send", { name, event, kwargs }); }
-    set(name, param, value) { return this.request("set", { name, param, value }); }
-    control(name, action, kwargs = {}) { return this.request("control", { name, action, kwargs }); }
+    send(machine, event, args = {}) { return this.request("send", { machine, event, args }); }
+    set(machine, param, value) { return this.request("set", { machine, param, value }); }
+    control(machine, action, args = {}) { return this.request("control", { machine, action, args }); }
 
     subscribe(name, fn) {
       let set = this.listeners.get(name);
       if (!set) {
         set = new Set();
         this.listeners.set(name, set);
-        this.raw({ op: "sub", names: [name] });
+        this.raw({ op: "watch", machines: [name] });
       }
       set.add(fn);
       const m = this.machines.get(name);
-      if (m) fn(m, { t: "machine" });
+      if (m) fn(m, { type: "machine" });
     }
 
     unsubscribe(name, fn) {
@@ -150,7 +154,7 @@
       set.delete(fn);
       if (set.size === 0) {
         this.listeners.delete(name);
-        this.raw({ op: "unsub", names: [name] });
+        this.raw({ op: "unwatch", machines: [name] });
       }
     }
 
@@ -159,23 +163,28 @@
       if (!this.wantAll) {
         this.wantAll = true;
         if (this.ws && this.ws.readyState === 1) {
-          this.request("sub_all").then((log) => this.emitAll({ t: "log", entries: log }));
+          this.watchAll();
         }
       }
-      for (const m of this.machines.values()) fn(m, { t: "machine" });
+      for (const m of this.machines.values()) fn(m, { type: "machine" });
+    }
+
+    watchAll() {
+      this.raw({ op: "watch", machines: "*" });
+      this.request("log").then((entries) => this.emitAll({ type: "log", entries: entries.slice(-50) }));
     }
 
     emitAll(msg) { for (const fn of this.allListeners) fn(null, msg); }
 
     record(name, params) {
       for (const [p, pv] of Object.entries(params || {})) {
-        if (typeof pv.v !== "number" || pv.q !== "ok") continue;
+        if (typeof pv.value !== "number" || pv.quality !== "ok") continue;
         const key = name + "." + p;
         let h = this.history.get(key);
         if (!h) { h = []; this.history.set(key, h); }
         const ts = pv.ts || Date.now() / 1000;
         if (h.length && h[h.length - 1][0] === ts) continue;
-        h.push([ts, pv.v]);
+        h.push([ts, pv.value]);
         const cutoff = Date.now() / 1000 - HISTORY_SECONDS;
         while (h.length && h[0][0] < cutoff) h.shift();
         if (h.length > 20000) h.splice(0, h.length - 20000);
@@ -183,7 +192,7 @@
     }
 
     onMessage(m) {
-      switch (m.t) {
+      switch (m.type) {
         case "hello":
           this.user = m.user;
           this.local = m.local;
@@ -205,27 +214,26 @@
           document.dispatchEvent(new CustomEvent("fsm-reload", { detail: m }));
           return;
         case "machine": {
-          const old = this.machines.get(m.name);
-          const merged = { ...old, ...m };
-          if (!m.meta && old && old.meta) merged.meta = old.meta;
-          this.machines.set(m.name, merged);
-          this.record(m.name, m.params);
-          return this.dispatch(m.name, m);
+          const old = this.machines.get(m.machine);
+          this.machines.set(m.machine, { ...old, ...m }); // without "meta" when that has not changed
+          this.record(m.machine, m.params);
+          return this.dispatch(m.machine, m);
         }
         case "state": {
-          const cur = this.machines.get(m.name) || { name: m.name, params: {} };
+          const cur = this.machines.get(m.machine) || { machine: m.machine, params: {} };
           Object.assign(cur, {
-            state: m.state, owner: m.owner, excluded: m.excluded, manual: m.manual, allowed: m.allowed,
+            state: m.state, owner: m.owner, excluded: m.excluded, manual: m.manual, 
+            allowed_events: m.allowed_events,
           });
-          this.machines.set(m.name, cur);
-          return this.dispatch(m.name, m);
+          this.machines.set(m.machine, cur);
+          return this.dispatch(m.machine, m);
         }
         case "params": {
-          const cur = this.machines.get(m.name) || { name: m.name };
-          cur.params = m.params;
-          this.machines.set(m.name, cur);
-          this.record(m.name, m.params);
-          return this.dispatch(m.name, m);
+          const cur = this.machines.get(m.machine) || { machine: m.machine };
+          cur.params = { ...cur.params, ...m.params };
+          this.machines.set(m.machine, cur);
+          this.record(m.machine, m.params);
+          return this.dispatch(m.machine, m);
         }
       }
     }
@@ -344,14 +352,14 @@
         const meta = paramMeta(m, param);
         this.unit.textContent = meta && meta.unit ? " " + meta.unit : "";
         if (!pv) return;
-        this.val.textContent = fmt(pv.v, format);
+        this.val.textContent = shown(pv, format);
         const lim = meta && meta.limits;
-        const out = lim && typeof pv.v === "number" && (pv.v < lim[0] || pv.v > lim[1]);
-        this.className = "q-" + pv.q + (out ? " out-of-limits" : "");
+        const out = lim && typeof pv.value === "number" && (pv.value < lim[0] || pv.value > lim[1]);
+        this.className = "q-" + pv.quality + (out ? " out-of-limits" : "");
         const polledIn = (meta && meta.polled_in) || [];
-        this.title = pv.e ? pv.e : pv.q === "ok" ? ""
-          : pv.q === "inactive" ? `not read in this state (read in: ${polledIn.join(", ")})` : pv.q;
-        this.dataset.value = pv.v;
+        this.title = pv.error ? pv.error : pv.quality === "ok" ? ""
+          : pv.quality === "inactive" ? `not read in this state (read in: ${polledIn.join(", ")})` : pv.quality;
+        this.dataset.value = pv.value;
       });
     }
   }
@@ -393,7 +401,7 @@
           if (meta.range) { this.input.min = meta.range[0]; this.input.max = meta.range[1]; }
         }
         const pv = (m.params || {})[param];
-        if (pv) this.cur.textContent = fmt(pv.v) + (meta && meta.unit ? " " + meta.unit : "");
+        if (pv) this.cur.textContent = shown(pv) + (meta && meta.unit ? " " + meta.unit : "");
         const allowed = !meta || !meta.allowed_in || (m.state || "").split(",").some((s) => meta.allowed_in.includes(s));
         this.input.disabled = this.button.disabled = !allowed;
       });
@@ -415,7 +423,7 @@
           this.select.replaceChildren(...meta.choices.map((c) => el("option", { value: c, text: c })));
         }
         const pv = (m.params || {})[param];
-        if (pv && pv.v !== null && document.activeElement !== this.select) this.select.value = pv.v;
+        if (pv && pv.value !== null && document.activeElement !== this.select) this.select.value = pv.value;
       });
     }
   }
@@ -431,7 +439,7 @@
       });
       this.watch(name, (m) => {
         const pv = (m.params || {})[param];
-        if (pv) this.box.checked = Boolean(pv.v);
+        if (pv) this.box.checked = Boolean(pv.value);
       });
     }
   }
@@ -529,7 +537,7 @@
     asks() { return this.args.some((a) => a.required); }
 
     update(m) {
-      this.allowed = ((m && m.allowed) || []).includes(this.event);
+      this.allowed = ((m && m.allowed_events) || []).includes(this.event);
       this.button.disabled = this.more.disabled = !this.allowed;
       if (this.submit) this.submit.disabled = !this.allowed || this.sending;
       const args = eventArgs(m, this.event).filter((a) => !(a.name in this.fixed));
@@ -653,7 +661,7 @@
       this.controls = this.controls || new Map();
       this.watch(name, (m) => {
         const auto = new Set((m.meta && m.meta.automatic) || []);
-        const events = (m.allowed || []).filter((e) => (only.length ? only.includes(e) : !auto.has(e)));
+        const events = (m.allowed_events || []).filter((e) => (only.length ? only.includes(e) : !auto.has(e)));
         const urgent = new Set((m.meta && m.meta.interrupting) || []);
         let changed = false;
         for (const ev of events) {
@@ -697,10 +705,10 @@
       this.release = el("button", { text: "release" });
       this.replaceChildren(this.text, this.take, this.release);
       this.take.addEventListener("click", async () => {
-        try { await client.request("take", { name }); this.flash(null); } catch (e) { this.flash(e); }
+        try { await client.request("take", { machine: name }); this.flash(null); } catch (e) { this.flash(e); }
       });
       this.release.addEventListener("click", async () => {
-        try { await client.request("release", { name }); this.flash(null); } catch (e) { this.flash(e); }
+        try { await client.request("release", { machine: name }); this.flash(null); } catch (e) { this.flash(e); }
       });
       this.watch(name, (m) => {
         this.text.textContent = m.owner ? `owner: ${m.owner}` : "unowned";
@@ -776,7 +784,7 @@
       this.watch(name, (m) => {
         if (!this.loaded && m.meta) {
           this.loaded = true;
-          fetch(`/diagram/${encodeURIComponent(name)}.svg`).then((r) => (r.ok ? r.text() : "")).then((svg) => {
+          fetch(`/api/v1/machines/${encodeURIComponent(name)}/diagram.svg`).then((r) => (r.ok ? r.text() : "")).then((svg) => {
             this.innerHTML = svg;
             highlight(client.machines.get(name) || m);
           });
@@ -886,7 +894,7 @@
   class SmOverview extends HTMLElement {
     connectedCallback() {
       this.rows = new Map();
-      client.subscribeAll((m) => { if (m) { this.rows.set(m.name, m); this.schedule(); } });
+      client.subscribeAll((m) => { if (m) { this.rows.set(m.machine, m); this.schedule(); } });
     }
     schedule() {
       if (this.raf) return;
@@ -895,15 +903,15 @@
     render() {
       const list = [...this.rows.values()].sort((a, b) => {
         const fa = isFault(a), fb = isFault(b);
-        return fa === fb ? a.name.localeCompare(b.name) : fa ? -1 : 1;
+        return fa === fb ? a.machine.localeCompare(b.machine) : fa ? -1 : 1;
       });
       const body = el("tbody");
       for (const m of list) {
         const flags = [];
         if (m.manual) flags.push("MANUAL");
         if (m.excluded && m.excluded.length) flags.push(`excl: ${m.excluded.join(", ")}`);
-        const link = el("a", { href: `/m/${m.name}`, "hx-get": `/fragment/machine/${m.name}`, "hx-target": "#detail", "hx-push-url": "false", text: m.name });
-        body.append(el("tr", { class: `${isFault(m) ? "fault" : ""} ${m.state === "DEAD" || m.state === "UNKNOWN" ? "dead" : ""}`, "data-machine": m.name },
+        const link = el("a", { href: `/m/${m.machine}`, "hx-get": `/fragment/machine/${m.machine}`, "hx-target": "#detail", "hx-push-url": "false", text: m.machine });
+        body.append(el("tr", { class: `${isFault(m) ? "fault" : ""} ${m.state === "DEAD" || m.state === "UNKNOWN" ? "dead" : ""}`, "data-machine": m.machine },
           el("td", {}, link),
           el("td", {}, el("span", { class: stateClasses(m.state), text: m.state })),
           el("td", { text: m.owner || "" }),
@@ -927,14 +935,14 @@
       this.list = el("ol", { class: "sm-log", reversed: true });
       this.replaceChildren(this.list);
       client.subscribeAll((m, msg) => {
-        if (msg.t === "log") for (const e of msg.entries) this.add(e);
-        else if (msg.t === "state" && msg.event) this.add(msg);
+        if (msg.type === "log") for (const e of msg.entries) this.add(e);
+        else if (msg.type === "state" && msg.event) this.add(msg);
       });
     }
     add(e) {
       const t = new Date((e.ts || Date.now() / 1000) * 1000).toLocaleTimeString();
       const li = el("li", { class: FAULTS.has(e.state) ? "fault" : "" },
-        el("time", { text: t }), ` ${e.name} `, el("b", { text: e.state }),
+        el("time", { text: t }), ` ${e.machine} `, el("b", { text: e.state }),
         ` ← ${e.source || "?"} on ${e.event}${e.sender ? " by " + e.sender : ""}`);
       this.list.prepend(li);
       while (this.list.children.length > 200) this.list.lastChild.remove();

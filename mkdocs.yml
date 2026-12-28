@@ -122,6 +122,7 @@ nav:
       - Parameters: guides/parameters.md
       - Ownership and partitioning: guides/ownership.md
       - Panels and synoptics: guides/panels.md
+      - Your own interface: guides/custom-ui.md
       - Integrating a DAQ: guides/daq.md
       - Testing: guides/testing.md
       - Deployment: guides/deployment.md
@@ -146,6 +147,7 @@ nav:
       - Command line: reference/cli.md
       - Configuration: reference/configuration.md
       - Python API: reference/api.md
+      - UI API: reference/ui-api.md
       - Wire protocol: reference/protocol.md
   - About:
       - Why not Tango or EPICS?: why-not-tango-epics.md
