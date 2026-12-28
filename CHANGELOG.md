@@ -9,6 +9,11 @@
   with `--ui-origin` can use both. The built-in UI uses it too.
 - **`Tree.watch(pattern)`**: follow the machines from Python with `async for`, including those that
   start later. It yields `Change` objects.
+- **Python interfaces through the same API** (decision D28,
+  [guide](https://dnicotra.github.io/labfsm/guides/custom-ui/#in-python)):
+  `Tree.connect("http://labpc:8080")` joins through the UI server, without NATS, and so do the
+  client commands (`labfsm tree --bus http://labpc:8080`). New extra: `labfsm[client]`.
+- **`SyncTree`**: the tree for code without `asyncio`, such as scripts, Streamlit, Qt.
 - The overview shows machines that start after the page was opened.
 - **Breaking**: `/api/v1/ws` replaces `/ws`, with other names in the messages and only the changed
   parameters in an update; `/api/v1/machines...` replaces `/api/names`, `/api/machine/<name>` and

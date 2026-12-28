@@ -39,7 +39,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from ..errors import DistError, UnknownMachine
+from ..errors import DistError, UnknownMachine, UnknownParameter
 from ..messages import ParamValue
 from ..proxies import DEAD, UNKNOWN, Directory, MachineHandle, RemoteMachine
 from ..runtime import short_repr
@@ -123,7 +123,8 @@ class Connection:
     live: set[str] = field(default_factory=set)
     """Machines whose description was sent: their changes follow."""
     all: bool = False
-    queue: asyncio.Queue[dict[str, Any]] = field(default_factory=asyncio.Queue)
+    """Whether it asked for every machine."""
+    queue: asyncio.Queue[dict[str, Any] | str] = field(default_factory=asyncio.Queue)
 
 
 class UIBridge:
@@ -260,9 +261,27 @@ class UIBridge:
             msg["meta"] = remote.meta.model_dump(mode="json")
         return msg
 
+    async def param_text(self, machine: str, param: str) -> str:
+        """One parameter as JSON text, its value whole even if it is large.
+
+        Args:
+            machine: Full machine name.
+            param: Parameter name.
+        """
+        if machine not in self.names():
+            raise UnknownMachine(f"unknown machine {machine}")
+        remote = self.directory.get(machine)
+        await remote.wait_ready(2.0)
+        value = remote.params.get(param)
+        if value is None:
+            raise UnknownParameter(f"{machine} has no parameter {param}")
+        # in a thread: a large value would hold up the event loop
+        return await asyncio.to_thread(lambda: json.dumps(param_json(value, full=True)))
+
     def _on_name(self, name: str) -> None:
         if any(conn.all for conn in self.connections):
             self.directory.get(name)  # its first snapshot is sent as a "machine" message
+        self._broadcast({"type": "announced", "machine": name})
 
     def _on_change(self, remote: RemoteMachine, kind: str) -> None:
         if kind == "state":
@@ -347,7 +366,9 @@ class UIBridge:
         while True:
             msg = await conn.queue.get()
             try:
-                await conn.ws.send_text(json.dumps(msg, default=str))
+                await conn.ws.send_text(
+                    msg if isinstance(msg, str) else json.dumps(msg, default=str)
+                )
             except Exception:
                 return
 
@@ -355,6 +376,11 @@ class UIBridge:
         op = msg.get("op")
         rid = msg.get("id")
         try:
+            if op == "get":
+                text = await self.param_text(_text(msg, "machine"), _text(msg, "param"))
+                head = json.dumps({"type": "reply", "id": rid, "ok": True})
+                conn.queue.put_nowait(f'{head[:-1]}, "result": {text}}}')
+                return
             result = await self._op(conn, op, msg)
             if rid is not None:
                 conn.queue.put_nowait(
@@ -481,7 +507,7 @@ class UIBridge:
             await self.ownership.take(name, user, force=force)
             return user
         await self.ownership.release(name, user, force=local)
-        return None
+        return self.ownership.effective_owner(name)
 
 
 def _text(msg: dict[str, Any], key: str) -> str:

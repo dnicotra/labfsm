@@ -18,7 +18,7 @@ import logging
 import socket
 from collections.abc import AsyncIterator, Callable, Iterable
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from .errors import UnknownMachine
 from .machine import DistributedStateMachine, MachineSpec, as_spec
@@ -110,6 +110,8 @@ class Tree:
         bus: MemoryBus | None = None,
         specs: dict[str, list[MachineSpec]] | None = None,
         debug: bool = False,
+        directory: Directory | None = None,
+        ownership: Ownership | None = None,
     ) -> None:
         """Prefer :meth:`local` or :meth:`connect`.
 
@@ -122,6 +124,8 @@ class Tree:
             bus: The in-memory bus of a local tree.
             specs: Machines of each domain, to rebuild a runtime after :meth:`kill`.
             debug: Run the runtimes' event-loop lag watchdog.
+            directory: Tracks the machines (default: over ``transport``).
+            ownership: Ownership table (default: over ``transport``).
         """
         self.transport = transport
         self.runtimes: dict[str, DomainRuntime] = runtimes or {}
@@ -131,8 +135,8 @@ class Tree:
         self.bus = bus
         self.specs = specs or {}
         self.debug = debug
-        self.directory = Directory(transport, hb_interval)
-        self.ownership = Ownership(transport, lease_ttl=lease_ttl)
+        self.directory = directory or Directory(transport, hb_interval)
+        self.ownership = ownership or Ownership(transport, lease_ttl=lease_ttl)
         self._started = False
         self._lock = asyncio.Lock()
         self._watchers: set[asyncio.Queue[Change | None]] = set()
@@ -188,7 +192,11 @@ class Tree:
         lease_ttl: float = 10.0,
         initial_connect_timeout: float | None = None,
     ) -> Tree:
-        """Join a distributed tree (``nats://host:4222``) as a client.
+        """Join a distributed tree as a client: over its bus (``nats://host:4222``), or
+        through the UI server of a ``labfsm run --ui`` (``http://host:8080``), which needs no
+        NATS and also reaches machines on an in-memory bus. Both give the same tree; through
+        a UI server its rules apply (read-only mode, no expert actions), and ``bytes``
+        values arrive as hexadecimal text.
 
         By default :meth:`start` waits until the server answers. With
         ``initial_connect_timeout`` it raises :class:`~labfsm.errors.BusUnreachable` when
@@ -196,13 +204,27 @@ class Tree:
         did connect reconnects by itself after a server outage.
 
         Args:
-            url: Bus URL (``nats://host:4222``, or ``memory://`` for a private bus).
+            url: ``nats://host:4222``, ``http://host:8080`` (or ``https://``), or ``memory://``
+                for a private bus.
             user: Name to act as (default: ``user@host``).
             hb_interval: Heartbeat period assumed for domains that do not announce one.
             lease_ttl: Seconds an ownership lease lives without renewal.
             initial_connect_timeout: Seconds to wait for the first connection (``None``: wait
                 forever).
         """
+        if url.startswith(("http://", "https://")):
+            from .client import ApiDirectory, ApiLink, ApiOwnership
+
+            link = ApiLink(url, user or default_user(), initial_connect_timeout)
+            directory = ApiDirectory(link)
+            return cls(
+                cast(Transport, link),
+                user=user,
+                hb_interval=hb_interval,
+                lease_ttl=lease_ttl,
+                directory=directory,
+                ownership=ApiOwnership(link, directory),
+            )
         from .transport import make_transport
 
         transport = make_transport(url, initial_connect_timeout=initial_connect_timeout)
@@ -230,6 +252,7 @@ class Tree:
             for rt in self.runtimes.values():
                 rt.connect_relationships()
             await self.transport.connect()
+            self.user = getattr(self.transport, "user", self.user)  # a UI server may decide
             await self.directory.start()
             await self.ownership.start()
             self._started = True

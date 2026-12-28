@@ -9,7 +9,8 @@ labfsm 1.0.0
 `labfsm run` hosts machines; every other command is a **client** of a running system.
 
 All client commands find the bus in `--bus` or the `LABFSM_BUS` environment variable (default
-`nats://127.0.0.1:4222`): they need a NATS server, and if none answers at that address
+`nats://127.0.0.1:4222`): a NATS server, or the UI server of a `labfsm run --ui`
+(`http://host:8080`), which also reaches machines on an in-memory bus. If none answers at that address
 within 5 seconds they exit with status **1** and `error: cannot reach the NATS server at
 URL` (`labfsm run`, instead, waits for its server). Commands that act on machines (`send`,
 `abort`, `set`, `take`, `release`, `exclude`, `include`, `manual`) act as `--as USER` or

@@ -84,6 +84,18 @@ from labfsm import (
 
 ::: labfsm.Change
 
+::: labfsm.SyncTree
+    options:
+      members: [connect, close, user, get, names, watch, take, release]
+
+::: labfsm.blocking.SyncHandle
+    options:
+      members: [state, is_, params, owner, allowed_events, meta, manual, send, abort, control, why, wait_for]
+
+::: labfsm.blocking.SyncParam
+    options:
+      members: [value, quality, error, ts, set]
+
 ::: labfsm.MachineHandle
     options:
       inherited_members: true
