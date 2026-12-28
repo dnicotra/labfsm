@@ -14,10 +14,17 @@
   `Tree.connect("http://labpc:8080")` joins through the UI server, without NATS, and so do the
   client commands (`labfsm tree --bus http://labpc:8080`). New extra: `labfsm[client]`.
 - **`SyncTree`**: the tree for code without `asyncio`, such as scripts, Streamlit, Qt.
+- **A JavaScript client without an interface**, `/static/labfsm.js` (decision D29,
+  [guide](https://dnicotra.github.io/labfsm/guides/custom-ui/#a-web-page)), and the `<sm-*>` elements
+  as a module of their own, `/static/elements.js`, for pages of any site.
+- **Breaking**: these replace `/static/fsm.js` and the global `window.fsm`. In a panel's script:
+  `import { fsm } from "/static/elements.js"`.
+- The built-in UI refuses a click made while the connection is lost. It used to send the command
+  once reconnected.
 - The overview shows machines that start after the page was opened.
 - **Breaking**: `/api/v1/ws` replaces `/ws`, with other names in the messages and only the changed
   parameters in an update; `/api/v1/machines...` replaces `/api/names`, `/api/machine/<name>` and
-  `/diagram/<name>.svg`. In the browser, the machine objects of `window.fsm` have the new names.
+  `/diagram/<name>.svg`.
 - **`labfsm why MACHINE [EVENT]`** (decision D26,
   [reference](https://dnicotra.github.io/labfsm/reference/cli/#labfsm-why)): why a rule fires or
   does not, or why an event would be refused: the value of each part of the condition and what

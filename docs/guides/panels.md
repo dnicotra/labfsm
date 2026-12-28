@@ -115,6 +115,9 @@ one screen and your editor on another.
 Any element takes `at="x,y"` to be placed at those pixel coordinates inside its container —
 that is how values are put on top of a drawing.
 
+Elements of your own work next to these: see
+[Your own interface](custom-ui.md#some-of-labfsms-elements).
+
 ### Reusable symbols
 
 `<sm-include>` inserts another file, replacing `$name` with each attribute's value. The lab

@@ -24,6 +24,7 @@ import contextlib
 import html
 import json
 import logging
+import mimetypes
 import re
 import socket
 import time
@@ -56,6 +57,8 @@ __all__ = ["FAULT_STATES", "UIBridge", "UIServers", "create_app", "serve_ui"]
 log = logging.getLogger("labfsm.ui")
 
 HERE = Path(__file__).parent
+mimetypes.add_type("text/javascript", ".js")
+# Windows may have text/plain in its registry, and browsers then refuse the modules
 FAULT_STATES = {"fault", "error", "tripped", "alarm", "interlock", DEAD}
 """States pinned at the top of the overview (plus DEAD)."""
 
@@ -520,6 +523,16 @@ def _text(msg: dict[str, Any], key: str) -> str:
 # -- apps -------------------------------------------------------------------------------------
 
 
+class _Static(StaticFiles):
+    """Static files that browsers check for changes: after an upgrade, a module must not meet
+    an old one from the cache."""
+
+    def file_response(self, *args: Any, **kwargs: Any) -> Response:
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 def create_app(bridge: UIBridge, *, local: bool, allowed_origins: Sequence[str] = ()) -> FastAPI:
     """Build the overview app (``local=False``) or the local expert app.
 
@@ -549,7 +562,7 @@ def create_app(bridge: UIBridge, *, local: bool, allowed_origins: Sequence[str] 
             allow_headers=["Content-Type", USER_HEADER],
         )
     templates = Jinja2Templates(directory=str(HERE / "templates"))
-    app.mount("/static", StaticFiles(directory=str(HERE / "static")), name="static")
+    app.mount("/static", _Static(directory=str(HERE / "static")), name="static")
 
     def page(request: Request, template: str, **ctx: Any) -> HTMLResponse:
         return templates.TemplateResponse(

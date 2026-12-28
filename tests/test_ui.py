@@ -439,6 +439,12 @@ class RunControl(DistributedStateMachine, domain="D", name="run"):
         self.calls.append(("note", text))
 
 
+def js(expression: str) -> str:
+    """JavaScript that evaluates ``expression`` with the page's connection, ``fsm``."""
+    load = "const { fsm } = await import('/static/elements.js');"
+    return f"async () => {{ {load} return {expression}; }}"
+
+
 @contextlib.asynccontextmanager
 async def run_control_page(tmp_path: Path, overview: str) -> AsyncIterator[tuple[Any, RunControl]]:
     """A browser page showing ``overview``, and the RunControl machine behind it."""
@@ -493,7 +499,7 @@ async def test_browser_asks_for_required_arguments(tmp_path: Path) -> None:
 
         # the form survives what happens meanwhile, with what was typed and the focus
         await form.locator("[name=comment]").fill("half a sen")
-        await page.evaluate("fsm.send('D::run', 'note', {text: 'meanwhile'})")
+        await page.evaluate(js("fsm.send('D::run', 'note', {text: 'meanwhile'})"))
         await eventually(lambda: machine.calls == [("note", "meanwhile")])
         await page.keyboard.type("tence")
         await page.keyboard.press("Enter")
@@ -510,8 +516,8 @@ async def test_browser_form_waits_while_the_event_is_not_allowed(tmp_path: Path)
         await page.click("button.sm-event[data-event=start]")
         run = page.locator("form [name=run]")
         await run.fill("7")
-        send = "fsm.send('D::run', {event}, {args})"  # someone else
-        await page.evaluate(send.format(event="'start'", args="{run: 1, mode: 'beam'}"))
+        send = "fsm.send('D::run', 'start', {run: 1, mode: 'beam'})"  # someone else
+        await page.evaluate(js(send))
         await page.locator("button[data-event=stop]").wait_for()
         assert await page.locator("form button.sm-send").is_disabled()
         await page.click("button.sm-event[data-event=stop]")
