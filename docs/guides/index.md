@@ -38,6 +38,10 @@ Task-oriented pages, each about one topic in depth.
 
     The three levels of UI customisation, the `<sm-*>` elements, hot reload.
 
+-   **[Your own interface](custom-ui.md)**
+
+    A web page, a script or a Python program instead of the built-in UI.
+
 -   **[Integrating a DAQ](daq.md)**
 
     Keep bulk data out of labfsm; wrap your acquisition software instead.

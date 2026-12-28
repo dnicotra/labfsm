@@ -404,3 +404,23 @@ control action: a command waits in line and obeys ownership, and the question is
 while a command hangs. Each predicate describes what decides it (`Predicate.detail`), next to the
 code that evaluates it, so that the two do not drift apart. Guards that are plain functions are
 not looked into: the library alone knows how to call them; the verdict uses the library's answer.
+
+## D27 — the UI server has a public API
+
+People should be free to choose how they operate the machines. Everything needed was there, but
+only as the private channel of the built-in pages. It is now an API with a version and a
+specification (`/api/v1`, `reference/ui-api.md`), and the built-in pages are one of its clients,
+which is what keeps it complete.
+
+Rejected: more ways to extend the built-in UI only (still one way of doing it); an adapter for one
+Python UI framework (the choice would be ours); clients directly on NATS (each would redo snapshots,
+sequence numbers and ownership, and there is no NATS with the in-memory bus).
+
+- One set of operations (`UIBridge.operate`) serves the WebSocket and HTTP, so that read-only mode,
+  ownership and the limits of the overview cannot differ between them.
+- Updates carry only the parameters that changed. A client merges; a `machine` message replaces.
+- Commands to a machine nobody announced are refused, not sent: tracking the name would list a typo
+  as a DEAD machine. Watching one is allowed, since a panel may be opened before its machines start.
+- The protection of D18 covers the API. Origins given with `--ui-origin` also get CORS headers.
+  Over HTTP the local view still asks for its CSRF token, so its expert actions are for its own
+  pages and for programs on its WebSocket.

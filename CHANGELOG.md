@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **A public API for your own interface** (decision D27,
+  [guide](https://dnicotra.github.io/labfsm/guides/custom-ui/),
+  [reference](https://dnicotra.github.io/labfsm/reference/ui-api/)): `/api/v1`, a WebSocket that
+  streams changes and takes commands, and the same operations over HTTP. Pages of an origin allowed
+  with `--ui-origin` can use both. The built-in UI uses it too.
+- **`Tree.watch(pattern)`**: follow the machines from Python with `async for`, including those that
+  start later. It yields `Change` objects.
+- The overview shows machines that start after the page was opened.
+- **Breaking**: `/api/v1/ws` replaces `/ws`, with other names in the messages and only the changed
+  parameters in an update; `/api/v1/machines...` replaces `/api/names`, `/api/machine/<name>` and
+  `/diagram/<name>.svg`. In the browser, the machine objects of `window.fsm` have the new names.
 - **`labfsm why MACHINE [EVENT]`** (decision D26,
   [reference](https://dnicotra.github.io/labfsm/reference/cli/#labfsm-why)): why a rule fires or
   does not, or why an event would be refused: the value of each part of the condition and what

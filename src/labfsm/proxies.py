@@ -214,7 +214,10 @@ def raise_for_reply(reply: CommandReply, cmd: CommandMsg) -> None:
 
 ChangeListener = Callable[["RemoteMachine", str], None]
 """Called with ``(remote, kind)``; kind is ``state``, ``param``, ``dead``, ``unknown`` or
-``resync``. Must not block."""
+``resync``. Must not block. For ``param``, ``remote.changed_params`` names the parameters."""
+
+NameListener = Callable[[str], None]
+"""Called with the full name of a machine that heartbeats start to announce."""
 
 
 class RemoteMachine:
@@ -239,6 +242,8 @@ class RemoteMachine:
         self.params: dict[str, ParamValue] = {}
         self.param_seq: dict[str, int] = {}
         """Sequence number of the last update applied to each parameter."""
+        self.changed_params: tuple[str, ...] = ()
+        """The parameters changed by the latest ``param`` notification."""
         self.meta: MachineMeta | None = None
         self.synced = False
         self.alive = False
@@ -396,6 +401,7 @@ class RemoteMachine:
                 continue  # an update newer than the snapshot already arrived
             self.params[name] = reply.value
             self.param_seq[name] = reply.seq
+            self.changed_params = (name,)
             self._notify("param")
 
     def mark_dead(self, reason: str) -> None:
@@ -467,6 +473,7 @@ class RemoteMachine:
                     packed=m.packed, quality=m.quality, ts=m.ts, error=m.error
                 )
                 self.param_seq[m.param] = m.seq
+            self.changed_params = tuple(m.param for m in self._held)
             self._held.clear()
             self._notify("param")
 
@@ -531,6 +538,7 @@ class Directory:
         self._hb_sub: Subscription | None = None
         self._watchdog: asyncio.Task[None] | None = None
         self._listeners: list[ChangeListener] = []
+        self._name_listeners: list[NameListener] = []
         self._started = False
         self._pending: set[asyncio.Task[None]] = set()
         self._reported: set[str] = set()
@@ -576,6 +584,23 @@ class Directory:
         """
         with contextlib.suppress(ValueError):
             self._listeners.remove(fn)
+
+    def add_name_listener(self, fn: NameListener) -> None:
+        """Called for every machine that heartbeats start to announce.
+
+        Args:
+            fn: See :data:`NameListener`.
+        """
+        self._name_listeners.append(fn)
+
+    def remove_name_listener(self, fn: NameListener) -> None:
+        """Unregister a listener of new machines.
+
+        Args:
+            fn: A listener given to :meth:`add_name_listener`; unknown ones are ignored.
+        """
+        with contextlib.suppress(ValueError):
+            self._name_listeners.remove(fn)
 
     def _notify(self, remote: RemoteMachine, kind: str) -> None:
         for fn in list(self._listeners):
@@ -655,6 +680,7 @@ class Directory:
         epoch_changed = bool(w.epoch) and w.epoch != hb.epoch
         w.last = time.monotonic()
         w.interval = hb.interval
+        new = set(hb.machines) - w.machines
         w.machines = set(hb.machines)
         w.epoch = hb.epoch
         w.host = hb.host
@@ -670,6 +696,12 @@ class Directory:
                 r.schedule_resync()
             elif epoch_changed or (r.synced and r.epoch and r.epoch != hb.epoch):
                 r.schedule_resync()
+        for name in sorted(new):
+            for fn in list(self._name_listeners):
+                try:
+                    fn(name)
+                except Exception:
+                    log.exception("name listener failed for %s", name)
 
     async def _watch(self) -> None:
         while True:

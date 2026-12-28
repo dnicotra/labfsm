@@ -12,21 +12,24 @@ an existing distributed tree as a client. Both give the same API::
 from __future__ import annotations
 
 import asyncio
+import fnmatch
 import getpass
 import logging
 import socket
-from collections.abc import Callable, Iterable
-from typing import Any
+from collections.abc import AsyncIterator, Callable, Iterable
+from dataclasses import dataclass, field
+from typing import Any, Literal
 
 from .errors import UnknownMachine
 from .machine import DistributedStateMachine, MachineSpec, as_spec
+from .messages import ParamValue
 from .ownership import Ownership
-from .proxies import DEAD, Directory, MachineHandle
+from .proxies import DEAD, Directory, MachineHandle, RemoteMachine
 from .runtime import DomainRuntime, MachineHost
 from .transport.base import Transport
 from .transport.memory import MemoryBus, MemoryTransport
 
-__all__ = ["Tree", "default_user"]
+__all__ = ["Change", "Tree", "default_user"]
 
 log = logging.getLogger("labfsm.tree")
 
@@ -38,6 +41,59 @@ def default_user() -> str:
     except Exception:  # pragma: no cover
         user = "user"
     return f"{user}@{socket.gethostname()}"
+
+
+@dataclass(frozen=True)
+class Change:
+    """One change of one machine, as :meth:`Tree.watch` yields it."""
+
+    machine: str
+    """Full machine name."""
+    kind: Literal["snapshot", "state", "params", "unknown", "dead"]
+    """``snapshot``: everything about the machine, when it is first seen and after every
+    resynchronisation; ``state``: a transition, or a new owner or mode; ``params``: new
+    values; ``unknown``: contact lost, a snapshot follows; ``dead``: the machine is gone."""
+    state: str
+    """The machine's state after the change."""
+    params: dict[str, ParamValue] = field(default_factory=dict)
+    """The parameters that changed (all of them in a ``snapshot``): each has ``value``,
+    ``quality``, ``ts`` and ``error``."""
+    owner: str | None = None
+    """The machine's effective owner."""
+    event: str | None = None
+    """For ``state``: the event of the transition, if there was one."""
+    source: str | None = None
+    """For ``state``: the state the transition left."""
+    sender: str | None = None
+    """For ``state``: who sent the event."""
+
+
+_KINDS: dict[str, Literal["snapshot", "state", "params", "unknown", "dead"]] = {
+    "resync": "snapshot",
+    "state": "state",
+    "param": "params",
+    "unknown": "unknown",
+    "dead": "dead",
+}
+
+
+def _change(remote: RemoteMachine, kind: str) -> Change:
+    tr = remote.last_transition if kind == "state" else None
+    names: Iterable[str] = ()
+    if kind == "resync":
+        names = remote.params
+    elif kind == "param":
+        names = remote.changed_params
+    return Change(
+        machine=remote.name,
+        kind=_KINDS[kind],
+        state=remote.state,
+        params={n: remote.params[n] for n in names},
+        owner=remote.owner,
+        event=tr.event if tr else None,
+        source=tr.source if tr else None,
+        sender=tr.sender if tr else None,
+    )
 
 
 class Tree:
@@ -79,6 +135,7 @@ class Tree:
         self.ownership = Ownership(transport, lease_ttl=lease_ttl)
         self._started = False
         self._lock = asyncio.Lock()
+        self._watchers: set[asyncio.Queue[Change | None]] = set()
 
     # -- construction ---------------------------------------------------------------------
 
@@ -190,6 +247,8 @@ class Tree:
         for rt in self.runtimes.values():
             if rt.started:
                 await rt.stop()
+        for queue in self._watchers:
+            queue.put_nowait(None)
         await self.ownership.close()
         await self.directory.close()
         await self.transport.close()
@@ -236,6 +295,53 @@ class Tree:
         await self.start()
         await asyncio.sleep(self.hb_interval * 1.2 if wait is None else wait)
         return self.directory.known_machines()
+
+    async def watch(self, pattern: str = "*") -> AsyncIterator[Change]:
+        """Follow the machines whose name matches ``pattern``, including those that appear
+        later::
+
+            async for change in tree.watch("PSU::*"):
+                print(change.machine, change.state, change.params)
+
+        Each machine comes first as a ``snapshot`` (or ``dead``), then change by change.
+        The loop ends when the tree is closed. Changes wait in memory for a loop that is
+        slower than the machines: do slow work elsewhere.
+
+        Args:
+            pattern: Full machine name, or a glob on it (``"PSU::*"``).
+        """
+        await self.start()
+        queue: asyncio.Queue[Change | None] = asyncio.Queue()
+
+        def on_change(remote: RemoteMachine, kind: str) -> None:
+            if fnmatch.fnmatchcase(remote.name, pattern):
+                queue.put_nowait(_change(remote, kind))
+
+        def on_name(name: str) -> None:
+            if fnmatch.fnmatchcase(name, pattern):
+                self.directory.get(name)
+
+        self._watchers.add(queue)
+        self.directory.add_listener(on_change)
+        self.directory.add_name_listener(on_name)
+        try:
+            names = set(self.directory.known_machines())
+            if not set("*?[") & set(pattern):
+                names.add(pattern)  # one machine, which may not be running
+            for name in sorted(names):
+                if not fnmatch.fnmatchcase(name, pattern):
+                    continue
+                remote = self.directory.get(name)
+                if remote.synced:
+                    queue.put_nowait(_change(remote, "resync"))
+                elif remote.state == DEAD:
+                    queue.put_nowait(_change(remote, "dead"))
+            while (change := await queue.get()) is not None:
+                yield change
+        finally:
+            self._watchers.discard(queue)
+            self.directory.remove_listener(on_change)
+            self.directory.remove_name_listener(on_name)
 
     def host(self, name: str) -> MachineHost:
         """The local host of ``name`` (local trees only).

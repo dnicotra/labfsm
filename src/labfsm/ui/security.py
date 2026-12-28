@@ -6,7 +6,7 @@ that PC, however, also runs pages from anywhere, and without these checks such a
 
 * post a form to ``http://127.0.0.1:8081/local/action`` (cross-site request forgery:
   browsers send cross-site form posts without asking);
-* open ``ws://127.0.0.1:8081/ws`` or ``ws://labpc:8080/ws`` and send commands
+* open ``ws://127.0.0.1:8081/api/v1/ws``, or the overview's, and send commands
   (cross-site WebSocket hijacking: WebSockets are not bound by the same-origin policy);
 * re-point its own host name at ``127.0.0.1`` and read or drive the local view as if it
   were same-origin (DNS rebinding).

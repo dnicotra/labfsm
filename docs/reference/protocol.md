@@ -1,8 +1,8 @@
 # Wire protocol
 
 You never need this to use labfsm. It documents what travels on the bus, for debugging with
-NATS tools and for integrating other software. The subjects are internal and may change
-between versions.
+NATS tools. The subjects are internal and may change between versions: to integrate other
+software, use the [UI API](ui-api.md).
 
 ## Subjects
 

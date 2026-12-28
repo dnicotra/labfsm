@@ -45,7 +45,7 @@ $ labfsm run FILE [--domain D]... [--bus URL] [--ui] [--config deploy.yaml] [opt
 | `--ui-port` | `8080` | overview port |
 | `--ui-host` | `0.0.0.0` | overview bind address |
 | `--ui-read-only` | off | the overview shows everything but refuses commands, setting writes and ownership changes (the local view is unaffected) |
-| `--ui-origin` | | extra origin allowed to use the overview, e.g. a reverse proxy's `https://lab.example.org` (repeatable); pages from any other site are refused |
+| `--ui-origin` | | extra origin whose pages may use the overview and its [API](ui-api.md), e.g. a reverse proxy's `https://lab.example.org` or your own app's `http://localhost:5173` (repeatable); pages from any other site are refused |
 | `--local-port` | ui-port + 1 | local expert view port (always on 127.0.0.1) |
 | `--panels` | `panels/` next to FILE, if it exists | directory of HTML panels |
 | `--prometheus` | | serve Prometheus metrics on this port |
