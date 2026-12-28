@@ -26,36 +26,41 @@ live log of transitions. Click a machine to open its panel next to the list:
 ![The tree with a machine panel](../assets/screenshots/ui-tree.png){ .screenshot }
 
 Every button the UI shows is an event allowed in the current state, and it disappears as
-soon as the state changes. Red buttons are interrupting events (a `stop` that does not wait
-for a running command); **abort** interrupts whatever command the machine is running. Writes go through exactly the same path as Python code and the
-command line, as the operator named in the top-right corner — so ownership applies.
+soon as the state changes. Red buttons are interrupting events, such as a `stop` that does not wait
+for a running command. **abort** interrupts whatever command the machine is running.
+
+The page acts under the name in its top-right corner, the **operator**. That matters once people
+[share the lab](#sharing-the-lab-ownership).
 
 ### The local expert view — <http://127.0.0.1:8081/local>
 
 Only on the PC that hosts the machines (it listens on `127.0.0.1` only), and only for those
 machines. It shows what you need when something is wrong — driver errors, the last reader
 exceptions, poll timings, the process log — and offers expert actions: **force a state**,
-**force-take ownership**, **change a poll interval** (that of the
-reader, so of every parameter it reads), **reconnect a driver**. All of them are logged.
+**force-take ownership**, **change a poll interval**, **reconnect a driver**. All of them are logged.
 
 ![The local expert view](../assets/screenshots/ui-local.png){ .screenshot }
 
-How to change what the panels look like is in [Panels and synoptics](../guides/panels.md).
+To change what the panels look like, see [Panels and synoptics](../guides/panels.md). To replace them with
+a page or a program of your own, see [Your own interface](../guides/custom-ui.md).
 
 ## The command line
 
-Everything the UI can do, from a terminal or a script. Point it at the bus once:
+Everything the UI can do, from a terminal or a script. First say where the machines are. The lab above runs
+in one process, without NATS, so go through its web server *after 1.0.0*{ .since }:
 
 ```console
-$ export LABFSM_BUS=nats://127.0.0.1:4222
+$ export LABFSM_BUS=http://127.0.0.1:8080
 ```
+
+With the machines on a NATS bus, as in [step 3](distributed.md), use `nats://127.0.0.1:4222`.
 
 | to... | run |
 |---|---|
 | see the whole tree | `labfsm tree` |
 | see one machine, or one value | `labfsm get PSU::PowerSupply`, `labfsm get PSU::PowerSupply.current` |
 | send an event (with [arguments](../guides/arguments.md)) | `labfsm send LAB::Measurement configure`, `labfsm send DAQ::x start run=42` |
-| ask why a rule does not fire, or an event is refused | `labfsm why LAB::Measurement to_error` |
+| ask why a rule does not fire, or an event is refused *after 1.0.0*{ .since } | `labfsm why LAB::Measurement to_error` |
 | interrupt a running command | `labfsm abort LAB::Measurement` |
 | change a setting | `labfsm set PSU::PowerSupply.v_set 12` |
 | follow what happens | `labfsm watch`, `labfsm watch 'HV::*'` |
@@ -80,7 +85,9 @@ The [command-line reference](../reference/cli.md) lists every option.
 ## Sharing the lab: ownership
 
 When several people use one setup, you don't want someone else's script switching off your
-power supply mid-run. labfsm borrows SMI++'s answer: **ownership**.
+power supply mid-run. labfsm borrows the answer of SMI++, the control framework of CERN's experiments:
+**ownership**. (These commands need the machines on NATS: `labfsm take` does not work through the web
+server.)
 
 ```console
 $ labfsm take LAB::Measurement --as alice
@@ -124,7 +131,7 @@ The [ownership guide](../guides/ownership.md) covers the details.
 
 ## Where next
 
-You have seen the whole of labfsm. From here:
+You have written a machine, connected several, spread them over processes and operated them. From here:
 
 - [Concepts](../concepts.md) explains how it works underneath.
 - The [guides](../guides/index.md) go deeper: wrapping real instruments, rules, parameters,

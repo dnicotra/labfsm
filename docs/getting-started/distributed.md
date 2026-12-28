@@ -3,7 +3,15 @@
 So far everything ran in one process. Now we put the vacuum gauge and the high voltage in
 **separate processes**, as if they were on two PCs — without changing a line of their code.
 
-You need a [NATS server](installation.md#for-the-distributed-part-a-nats-server):
+You will learn to:
+
+- host each **domain** in a process of its own;
+- operate the machines from any terminal;
+- read what the system tells you when a process dies.
+
+The processes find each other through a **bus**, a server that passes their messages on. labfsm uses
+[NATS](https://nats.io), which is [one program to install](installation.md#for-the-distributed-part-a-nats-server).
+Start it, and leave it running in its own terminal:
 
 ```console
 $ nats-server -js
@@ -11,7 +19,8 @@ $ nats-server -js
 
 ## Two processes, two domains
 
-`labfsm run FILE --domain D` hosts only the machines of domain `D`:
+`labfsm run FILE --domain D` hosts only the machines of domain `D`. Start one process for the gauge, and
+in another terminal one for the HV:
 
 ```console
 $ labfsm run examples/interlock/vacuum_hv.py --bus nats://127.0.0.1:4222 --domain VAC
@@ -105,7 +114,8 @@ resynchronises.
 
     Any process can restart at any time. A coordinator that comes back may find its
     children already on, so make its callbacks idempotent: check the child's state before
-    commanding it (`if self.psu.is_("off"): await self.psu.send("switch_on")`).
+    commanding it (`if self.psu.is_("off"): await self.psu.send("switch_on")`). *Idempotent* means that
+    doing it twice does no harm.
 
 ## The same code, three ways
 
@@ -137,5 +147,11 @@ works:
 
 For real deployments — which PC hosts which domain, constructor arguments per machine,
 running as a service — see the [deployment guide](../guides/deployment.md).
+
+## Recap
+
+- `--domain` chooses what a process hosts, and `--bus` where it meets the others. The code stays the same.
+- Every process announces its machines with **heartbeats**. After three missed ones they are `DEAD`.
+- A process may restart at any time, and the others catch up by themselves.
 
 **Next:** [operating the lab →](operating.md)

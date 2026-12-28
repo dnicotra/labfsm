@@ -16,59 +16,77 @@ own machine on whichever PC it is plugged into; higher-level machines coordinate
 UI gives an overview and local expert access.
 
 ```python
-from statemachine import State
-from labfsm import Child, DistributedStateMachine, Monitored, Setting
+import asyncio
+
+from labfsm import Child, DistributedStateMachine, Monitored, Setting, State, Tree
+
 
 class PowerSupply(DistributedStateMachine, domain="PSU"):
-    off = State(initial=True); on = State(); fault = State()
+    off = State(initial=True)
+    on = State()
+    fault = State()
 
-    switch_on  = off.to(on)
+    switch_on = off.to(on)
     switch_off = on.to(off)
-    reset      = fault.to(off)
+    reset = fault.to(off)
 
-    voltage = Monitored(float, unit="V", every=1.0)
-    current = Monitored(float, unit="A", every=1.0, limits=(0, 2.0))
-    v_set   = Setting(float, unit="V", range=(0, 30), allowed_in=["off", "on"])
+    current = Monitored(float, unit="A", every=0.2)  # polled: calls read_current()
+    v_set = Setting(float, unit="V", range=(0, 30), default=0.0)  # checked before it is written
 
-    trip = on.to(fault).when(current.above(2.0))      # automatic, rule-driven
+    trip = on.to(fault).when(current.above(2.0))  # a rule: fires by itself
 
-    def __init__(self, resource: str):
-        self.dev = open_visa(resource)                 # your driver
-        super().__init__()
-
-    def read_voltage(self) -> float:                   # blocking is fine: runs in a
-        return float(self.dev.query("MEAS:VOLT?"))     # worker thread, not the event loop
-
-    def read_current(self) -> float:
-        return float(self.dev.query("MEAS:CURR?"))
-
-    def write_v_set(self, value: float) -> None:
-        self.dev.write(f"VOLT {value}")
+    def read_current(self) -> float:  # your driver call goes here
+        return self.v_set / 10  # this one pretends to feed a 10 ohm load
 
 
 class Measurement(DistributedStateMachine, domain="LAB"):
-    idle = State(initial=True); ready = State(); error = State()
-    psu = Child("PSU::PowerSupply")
+    idle = State(initial=True)
+    ready = State()
+    error = State()
+    psu = Child("PSU::PowerSupply")  # may run on another PC
 
     configure = idle.to(ready)
-    recover   = error.to(idle)
-    to_error  = ready.to(error).when(psu.is_("fault") | psu.is_dead())
+    recover = error.to(idle)
+    to_error = ready.to(error).when(psu.is_("fault") | psu.is_dead())
 
-    async def on_configure(self):
-        await self.psu.params.v_set.set(12.0)
+    async def on_configure(self) -> None:
+        await self.psu.params.v_set.set(12)  # commands go down...
         await self.psu.send("switch_on")
+
+
+async def main() -> None:
+    async with Tree.local(Measurement, PowerSupply) as tree:  # both in this process
+        lab = await tree.get("LAB::Measurement")
+        psu = await tree.get("PSU::PowerSupply")
+        print("configure ->", await lab.send("configure"), "| supply:", psu.state)
+
+        await psu.params.v_set.set(25)  # 2.5 A: too much
+        await lab.wait_for("error")  # ...states come up
+        print("supply:", psu.state, "-> measurement:", lab.state)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
+```
+
+```console
+$ pip install labfsm
+$ python quickstart.py
+configure -> ready | supply: on
+supply: fault -> measurement: error
 ```
 
 The same code runs in one process (in-memory bus) or across machines (NATS), unchanged.
 
-## Quickstart
+## Try the example lab
 
-Python 3.11 or later. Install labfsm, and clone this repository for its examples:
+Python 3.11 or later. Clone this repository for its examples, and install labfsm from it (the examples
+follow the development version, and some need more than the latest release has):
 
 ```console
-$ python -m venv .venv && . .venv/bin/activate
-$ pip install "labfsm[nats,ui]"
 $ git clone https://github.com/dnicotra/labfsm.git && cd labfsm
+$ python -m venv .venv && . .venv/bin/activate
+$ pip install -e ".[nats,ui]"
 $ labfsm run examples/lab/lab.py --ui
 labfsm: UI on http://0.0.0.0:8080/ (local view: http://127.0.0.1:8081/local)
 labfsm: hosting LAB::Measurement, PSU::PowerSupply, TEMP::Chiller, ... on memory://
@@ -86,7 +104,7 @@ $ labfsm run examples/lab/lab.py --bus nats://127.0.0.1:4222 -d TEMP
 $ labfsm run examples/lab/lab.py --bus nats://127.0.0.1:4222 -d HV -d LAB --ui
 ```
 
-and operate it from a fourth:
+and operate it from a fourth (`export LABFSM_BUS=nats://127.0.0.1:4222`, which is also the default):
 
 ```console
 $ labfsm tree
@@ -162,9 +180,10 @@ The full documentation is at **<https://dnicotra.github.io/labfsm/>**:
   from one machine to a distributed lab.
 - [Concepts](https://dnicotra.github.io/labfsm/concepts/) — how it works.
 - [Guides](https://dnicotra.github.io/labfsm/guides/) — instruments, rules, long commands,
-  parameters, ownership, panels, DAQ integration, testing, deployment, exporting data.
+  parameters, ownership, panels, your own interface, DAQ integration, testing, deployment,
+  exporting data, troubleshooting.
 - [Reference](https://dnicotra.github.io/labfsm/reference/) — the command line,
-  `deploy.yaml`, the Python API, the wire protocol.
+  `deploy.yaml`, the Python API, the UI API, a glossary.
 - [Examples](https://dnicotra.github.io/labfsm/examples/) — runnable programs:
 
 | example | shows |
@@ -180,6 +199,7 @@ The full documentation is at **<https://dnicotra.github.io/labfsm/>**:
 | [`examples/webapi`](https://github.com/dnicotra/labfsm/blob/main/examples/webapi/outlet.py) | a device with a web API that people also use by hand |
 | [`examples/program`](https://github.com/dnicotra/labfsm/blob/main/examples/program/job.py) | a command-line program: start, progress, exit code, stop |
 | [`examples/daq`](https://github.com/dnicotra/labfsm/blob/main/examples/daq/daq_machine.py) | wrapping a separate DAQ process; one status call read into four parameters |
+| [`examples/custom_ui`](https://github.com/dnicotra/labfsm/tree/main/examples/custom_ui) | a web page of your own instead of the built-in UI |
 | [`examples/lab`](https://github.com/dnicotra/labfsm/blob/main/examples/lab/lab.py) | everything together, with a synoptic UI |
 
 To build the documentation locally: `uv run --only-group docs mkdocs serve`.
@@ -195,7 +215,7 @@ $ uv run ruff check src tests examples && uv run mypy
 
 Tests that need NATS look for `nats-server` on `PATH` (or in `NATS_SERVER_BIN`) and skip
 themselves without it. More in the
-[testing guide](https://dnicotra.github.io/labfsm/guides/testing/#this-projects-own-tests).
+[contributing guide](https://dnicotra.github.io/labfsm/contributing/).
 
 ## License
 

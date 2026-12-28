@@ -95,6 +95,8 @@ the machine looks at its rules **in declaration order** and takes the first one 
 source state is active and whose predicate is true. Then it looks again from the top, until
 no rule applies.
 
+## Why doesn't my rule fire?
+
 To see how a rule stands now, ask: `labfsm why LAB::Measurement to_error` prints each part of
 its condition with its value and the reason ([reference](../reference/cli.md#labfsm-why)).
 
@@ -135,18 +137,19 @@ explicit:
   failed) or `inactive`
   ([not polled in the current state](parameters.md#polling-only-in-some-states)).
 
-Predicates use **three-valued logic**: on stale information an atom is neither true nor
-false but *unknown*, and
+Predicates use **three-valued logic**: a condition on stale information is neither true nor
+false but *unknown*. **A rule fires, and a guard passes, only on a definite true.**
 
-| | `p` true | `p` unknown | `p` false |
-|---|---|---|---|
-| `~p` | false | **unknown** | true |
-| <code>p &#124; q</code> (q false) | true | unknown | false |
-| `p & q` (q true) | true | unknown | false |
-| <code>p &#124; q</code> (q true) | true | **true** | true |
-| `p & q` (q false) | false | **false** | false |
+Combining conditions follows common sense. The result is unknown only if the missing part could change it:
+"true or unknown" is true whatever the unknown turns out to be, while "true and unknown" is unknown.
 
-A rule fires, and a guard passes, **only on a definite true**. So `~vacuum.is_("good")`
+| when `p` is unknown | the result is |
+|---|---|
+| `~p` | unknown |
+| <code>p &#124; q</code> | true if `q` is true, otherwise unknown |
+| `p & q` | false if `q` is false, otherwise unknown |
+
+So `~vacuum.is_("good")`
 does not trip the HV during the few milliseconds the gauge is `UNKNOWN` — but it does when
 the gauge is `DEAD`, because a dead gauge is definitely not good.
 

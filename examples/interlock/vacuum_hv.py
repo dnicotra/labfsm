@@ -18,13 +18,12 @@ import asyncio
 import math
 import time
 
-from statemachine import State
-
 from labfsm import (
     DistributedStateMachine,
     Monitored,
     Peer,
     Setting,
+    State,
     TransitionNotAllowed,
     Tree,
 )

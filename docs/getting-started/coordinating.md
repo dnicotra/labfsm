@@ -1,7 +1,17 @@
 # 2. Machines working together
 
 One machine is a nicer driver. Several machines that react to each other are a control
-system. labfsm has two kinds of relationship:
+system.
+
+You will learn to:
+
+- let one machine **watch** another, and act on what it sees;
+- let one machine **command** a group of others;
+- take a broken device out of the group without editing code.
+
+## Children and peers
+
+A machine declares which others it deals with, and how:
 
 | | declared as | can read state and parameters | can send commands | owns it |
 |---|---|---|---|---|
@@ -14,7 +24,8 @@ interlock.
 
 ## An interlock with a peer
 
-A vacuum gauge and a high-voltage supply: the HV must not ramp up unless the vacuum is good,
+An interlock is a condition under which something must not run. Take a vacuum gauge and a high-voltage (HV)
+supply: the HV must not ramp up unless the vacuum is good,
 and must trip if the vacuum is lost. The two machines live in different domains, so they
 could run on different PCs. ([full example](../examples/interlock.md))
 
@@ -43,8 +54,9 @@ They combine with `|` (or), `&` (and) and `~` (not) — not with Python's `or`/`
 vacuum is good at that moment. In `.when()`, it is a *rule*: the `trip` transition is taken
 automatically whenever the vacuum stops being good.
 
-**Hysteresis.** The gauge declares two thresholds, so it doesn't chatter between `good`
-and `pumping` when the pressure hovers around one value:
+**Two thresholds.** The gauge becomes `good` below one pressure and stops being good above a higher one.
+With a single threshold it would flip back and forth while the pressure hovers around it. This is called
+*hysteresis*:
 
 ```python
 reached = pumping.to(good).when(pressure.below(1e-5))
@@ -120,18 +132,21 @@ MACHINES = [Crate, *[instance(Channel, name=f"ch{i:02d}", number=i) for i in ran
 `instance(cls, name=..., **kwargs)` names each instance (`HV::ch00` ... `HV::ch15`) and
 passes its constructor arguments.
 
-## How rules are evaluated
+## When do rules fire?
 
-- After any change of a related machine's state or parameters, of the machine's own
-  parameters, and after every transition, the machine checks its rules **in declaration
-  order** and takes the first one whose source state is active and whose predicate is true.
-  Then it checks again, until no rule applies.
-- A rule's transition can still have a guard (`cond=`); if the guard refuses, the next rule
-  is tried.
-- More than 32 automatic transitions for one trigger means two rules are fighting: labfsm
-  stops, logs a `RuleLoopError`, and pauses automatic transitions until the next command.
-- Rules are evaluated while a command runs too: one that becomes enabled interrupts the
-  command. A `to_error` rule does not wait for `on_configure()` to finish
-  ([long commands and interruption](../guides/commands.md)).
+Whenever something they depend on changes: another machine's state or parameters, or the machine's own. The
+machine then goes through its rules **in the order you declared them** and takes the first one that applies.
+It repeats this until none does. A rule does not wait for a running command either: a trip
+[interrupts](../guides/commands.md) a ramp.
+
+The [rules guide](../guides/rules.md) has the details, and what to do when a rule does not fire.
+
+## Recap
+
+- A **`Child`** or **`Children`** can be commanded; a **`Peer`** can only be watched.
+- **Predicates** such as `vacuum.is_("good")` describe other machines. As `cond=` they are **guards**, which
+  refuse an event. In `.when()` they are **rules**, which fire one.
+- A machine whose process dies becomes `DEAD`, and rules act on that too.
+- **Excluding** a child takes it out of its parent's rules and commands.
 
 **Next:** [going distributed →](distributed.md)

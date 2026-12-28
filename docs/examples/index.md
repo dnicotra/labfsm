@@ -17,15 +17,18 @@ runs in CI exactly as shown here, and can be started three ways: as a script, wi
 | [Device with a web API](webapi.md) | HTTP, following a device that people also operate by hand | `POWER` |
 | [Command-line program](program.md) | start, follow and stop a process; exit code, progress, log | `ANALYSIS` |
 | [DAQ integration](daq.md) | a separate acquisition process, one call read into several parameters (`@reads`), transitional states, run numbers, conditions in the data | `RUN`, `DAQ`, `BIAS` |
-| [A user interface from scratch](custom_ui.md) | a web page of your own as the home page, for any of these examples | |
 | [The example lab](lab.md) | everything together, with a synoptic UI | `LAB`, `PSU`, `TEMP`, `DAQ`, `HV` |
+| [A user interface from scratch](custom_ui.md) | a web page of your own as the home page, for any of these examples | |
+
+They need the development version of labfsm, [installed from the
+clone](../getting-started/installation.md): several use features that release 1.0.0 does not have.
 
 To wrap something of your own, start from the tables in
 [Wrapping instruments](../guides/instruments.md#which-example-to-copy) and
 [Wrapping software](../guides/software.md#which-kind-of-program).
 
 ```console
-$ python examples/crate/crate.py                       # as a script
-$ labfsm run examples/crate/crate.py --ui                  # hosted, with the web UI
+$ python examples/crate/crate.py                         # as a script
+$ labfsm run examples/crate/crate.py --ui                # hosted, with the web UI
 $ labfsm diagram examples/crate/crate.py -o crate.svg      # its diagrams
 ```

@@ -15,9 +15,16 @@ import threading
 import time
 from typing import ClassVar
 
-from statemachine import State
-
-from labfsm import DistributedStateMachine, Monitored, Setting, Tree, instance, predicate, reads
+from labfsm import (
+    DistributedStateMachine,
+    Monitored,
+    Setting,
+    State,
+    Tree,
+    instance,
+    predicate,
+    reads,
+)
 
 
 class SimulatedWire:

@@ -27,9 +27,17 @@ import time
 from pathlib import Path
 from typing import Annotated, Any
 
-from statemachine import State
-
-from labfsm import Arg, Child, DistributedStateMachine, Monitored, Setting, Tree, instance, reads
+from labfsm import (
+    Arg,
+    Child,
+    DistributedStateMachine,
+    Monitored,
+    Setting,
+    State,
+    Tree,
+    instance,
+    reads,
+)
 
 
 class DaqClient:

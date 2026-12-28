@@ -17,9 +17,7 @@ import tempfile
 from pathlib import Path
 from typing import Annotated
 
-from statemachine import State
-
-from labfsm import Arg, DistributedStateMachine, Monitored, Setting, Tree, instance, reads
+from labfsm import Arg, DistributedStateMachine, Monitored, Setting, State, Tree, instance, reads
 
 PROGRAM = Path(__file__).with_name("reconstruct.py")
 

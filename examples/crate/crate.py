@@ -11,9 +11,7 @@ from __future__ import annotations
 
 import asyncio
 
-from statemachine import State
-
-from labfsm import Children, DistributedStateMachine, Monitored, Setting, Tree, instance
+from labfsm import Children, DistributedStateMachine, Monitored, Setting, State, Tree, instance
 
 
 # --8<-- [start:channel]

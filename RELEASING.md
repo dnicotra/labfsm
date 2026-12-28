@@ -41,7 +41,10 @@ Version numbers follow [Semantic Versioning](https://semver.org/): `MAJOR.MINOR.
     - set `__version__` in `src/labfsm/__init__.py` (the only place the version is
       written; `pyproject.toml` reads it);
     - in `CHANGELOG.md`, turn `## Unreleased` into `## X.Y.Z — YYYY-MM-DD` with the release
-      date, and put a new empty `## Unreleased` above it.
+      date, and put a new empty `## Unreleased` above it;
+    - in `docs/`, turn the `*after A.B.C*{ .since }` marks of the previous release into
+      `*new in X.Y.Z*{ .since }` (`grep -rn "\.since" docs`), and update the versions in
+      `docs/getting-started/installation.md` and `docs/examples/index.md`.
 
    Merge it once CI is green.
 

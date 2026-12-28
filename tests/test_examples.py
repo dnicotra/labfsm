@@ -17,6 +17,19 @@ from labfsm.testing import TreeFactory
 from .conftest import ROOT, _free_port
 
 EXAMPLES = {
+    "quickstart/quickstart.py": [
+        "configure -> ready | supply: on",
+        "supply: fault -> measurement: error",
+    ],
+    "tutorial/heater1.py": [
+        "state: off | events allowed: ['switch_on']",
+        "switch_on -> heating",
+        "switch_off -> off",
+    ],
+    "tutorial/heater2.py": [
+        "heating: 5",
+        "rejected: target: 90.0 is outside range [20, 70]",
+    ],
     "hello/heater.py": [
         "state: off | events allowed: ['switch_on']",
         "switch_on -> heating",
@@ -119,7 +132,14 @@ def test_example_runs(script: str) -> None:
         assert line in proc.stdout, (line, proc.stdout)
 
 
+def test_the_readme_shows_the_quickstart() -> None:
+    """GitHub and PyPI cannot include a file, so the README has a copy."""
+    code = (ROOT / "examples" / "quickstart" / "quickstart.py").read_text(encoding="utf-8")
+    assert f"```python\n{code}```" in (ROOT / "README.md").read_text(encoding="utf-8")
+
+
 MACHINE_FILES = [
+    "quickstart/quickstart.py",
     "hello/heater.py",
     "interlock/vacuum_hv.py",
     "crate/crate.py",

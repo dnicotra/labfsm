@@ -65,6 +65,8 @@ async def on_stop(self) -> None:
 
 ## Polling only in some states
 
+*after 1.0.0*{ .since }
+
 Some readings make sense, or are possible, only in some states: a board's temperature once
 the board is found, a current while the output is on. Name those states in `polled_in`:
 
@@ -95,6 +97,8 @@ Do not use it on a reading that must be watched in every state: a trip on it is 
 states left out.
 
 ## Reading several parameters at once
+
+*after 1.0.0*{ .since }
 
 Often one hardware call yields several values. Decorate one method with `@reads`, naming the
 parameters it reads, instead of writing a `read_x()` for each:
@@ -167,7 +171,6 @@ Any failure in 2–4 raises **`SettingRejected`** with a readable message, befor
 instrument is touched. A setting is not polled unless it has a `read_x()` and an `every`, in
 which case the actual value is read back, or a
 [`@reads`](#reading-several-parameters-at-once) method reads it back with other parameters.
-
 
 ### Adjusting a setting while a command runs
 

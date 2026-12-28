@@ -1,65 +1,32 @@
 # Guides
 
-Task-oriented pages, each about one topic in depth.
+Each guide is about one task and assumes that you have done the [tutorial](../getting-started/index.md).
 
-<div class="grid cards" markdown>
+## Write machines
 
--   **[Wrapping instruments](instruments.md)**
+| I want to... | read |
+|---|---|
+| connect an instrument, share a serial line, reconnect after a cable is pulled | [Wrapping instruments](instruments.md) |
+| run a command-line program, or follow a service | [Wrapping software](software.md) |
+| control a data acquisition without moving its data through labfsm | [Integrating a DAQ](daq.md) |
+| read values, validate settings, read several values in one call | [Parameters](parameters.md) |
+| give an event values, such as a run number | [Event arguments](arguments.md) |
+| react to other machines, build an interlock, make a trip fail safe | [Rules and interlocks](rules.md) |
+| ramp or wait for a long time, and be able to stop | [Long commands and interruption](commands.md) |
+| test all this without hardware | [Testing](testing.md) |
 
-    Drivers, blocking I/O, locks, lost connections, slow operations, reconnecting.
+## Operate the lab
 
--   **[Wrapping software](software.md)**
+| I want to... | read |
+|---|---|
+| keep others from commanding what I am using, take a device out of the sequence | [Ownership and partitioning](ownership.md) |
+| arrange the web pages, draw a synoptic | [Panels and synoptics](panels.md) |
+| write my own web page, script, or Python interface | [Your own interface](custom-ui.md) |
 
-    Command-line programs, services and web APIs as machines: jobs, exit codes, progress.
+## Run it for real
 
--   **[Rules and interlocks](rules.md)**
-
-    `.when()` and guards in depth, stale information, hysteresis, transitional states,
-    rule loops.
-
--   **[Long commands and interruption](commands.md)**
-
-    What a machine does while a command runs; rules, `stop` and `abort` interrupting it;
-    writing callbacks that can be interrupted.
-
--   **[Event arguments](arguments.md)**
-
-    Events that carry values: declaring and checking them, the forms of the web UI.
-
--   **[Parameters](parameters.md)**
-
-    `Monitored` and `Setting`, types, validation, quality, deadbands, large values.
-
--   **[Ownership and partitioning](ownership.md)**
-
-    Sharing a lab: leases, propagation, exclude/include, manual mode.
-
--   **[Panels and synoptics](panels.md)**
-
-    The three levels of UI customisation, the `<sm-*>` elements, hot reload.
-
--   **[Your own interface](custom-ui.md)**
-
-    A web page, a script or a Python program instead of the built-in UI.
-
--   **[Integrating a DAQ](daq.md)**
-
-    Keep bulk data out of labfsm; wrap your acquisition software instead.
-
--   **[Testing](testing.md)**
-
-    Fixtures, simulated instruments, fault injection.
-
--   **[Deployment](deployment.md)**
-
-    NATS, `deploy.yaml`, systemd services, what happens when things fail.
-
--   **[Exporting data](exporters.md)**
-
-    Prometheus and InfluxDB, and writing your own exporter.
-
--   **[Troubleshooting](troubleshooting.md)**
-
-    Common problems and their fixes.
-
-</div>
+| I want to... | read |
+|---|---|
+| spread the machines over PCs, start them at boot, secure them | [Deployment](deployment.md) |
+| keep a history in InfluxDB or Prometheus | [Exporting data](exporters.md) |
+| find out what is wrong | [Troubleshooting](troubleshooting.md) |

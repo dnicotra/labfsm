@@ -1,5 +1,7 @@
 # Your own interface
 
+*after 1.0.0*{ .since }
+
 The built-in UI is one way to operate the machines. When it does not fit, write your own, with
 the tools you like: the built-in pages have no privileges, they use the same public API.
 
@@ -176,6 +178,7 @@ has reconnected by itself.
 | | `http://labpc:8080` | `nats://pc-a:4222` |
 |---|---|---|
 | needs | a `labfsm run --ui`, with any bus | a NATS server |
+| `labfsm take` | no (take from Python or the UI) | yes |
 | goes by the UI's rules (`--ui-read-only`, no expert actions) | yes | no |
 | `bytes` values | arrive as hexadecimal text | arrive as `bytes` |
 | ownership ends | on `release` or `close()`; after a crash someone must release it by hand | by itself, soon after the program stops |

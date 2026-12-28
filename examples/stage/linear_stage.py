@@ -13,9 +13,7 @@ import asyncio
 import time
 from typing import Annotated
 
-from statemachine import State
-
-from labfsm import Arg, ArgumentRejected, DistributedStateMachine, Monitored, Setting, Tree
+from labfsm import Arg, ArgumentRejected, DistributedStateMachine, Monitored, Setting, State, Tree
 
 
 class SimulatedLibrary:

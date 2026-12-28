@@ -59,7 +59,7 @@ Pass it with `labfsm run FILE --config deploy.yaml`. Command-line options win ov
 |---|---|---|
 | heartbeat period | 1 s (DEAD after 3 s) | `--hb-interval`, `Tree.local(hb_interval=)`, `DomainRuntime(hb_interval=)` |
 | command timeout | 5 s | `send(..., timeout=)`, `labfsm send --timeout` |
-| ownership lease | 10 s, renewed every ~3 s | `Tree(lease_ttl=)`; `labfsm take --ttl` (600 s, not renewed) |
+| ownership lease | 10 s, renewed every ~3 s | `Tree.connect(lease_ttl=)`, `Tree.local(lease_ttl=)`; `labfsm take --ttl` (600 s, not renewed) |
 | maximum message size | 1 MiB (NATS default) | the NATS server's `max_payload`; `Tree.local(max_payload=)` |
 | rule loop guard | 32 automatic transitions per trigger | — |
 | large-value threshold | 64 KB | — |

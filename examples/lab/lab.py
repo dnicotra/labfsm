@@ -19,7 +19,6 @@ from __future__ import annotations
 from typing import Any
 
 from lab_devices import open_instrument
-from statemachine import State
 
 from labfsm import (
     Child,
@@ -28,6 +27,7 @@ from labfsm import (
     Monitored,
     Peer,
     Setting,
+    State,
     instance,
     predicate,
 )

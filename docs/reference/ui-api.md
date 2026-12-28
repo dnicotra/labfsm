@@ -1,5 +1,7 @@
 # UI API
 
+*after 1.0.0*{ .since }
+
 What `labfsm run --ui` offers to programs: everything the built-in pages use, over a
 **WebSocket** and over **HTTP**, as JSON. Any language and any framework will do. The guide
 [Your own interface](../guides/custom-ui.md) has examples. It is spoken for

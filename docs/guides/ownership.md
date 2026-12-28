@@ -42,7 +42,8 @@ The rules:
   view). Forced takes are logged.
 - A lease is stored on the bus with a time-to-live. Python and the UI renew it while they
   run; if they crash, it **expires** (10 s by default) and the machine is free again.
-  `labfsm take` writes a lease that is not renewed and lasts `--ttl` seconds.
+  `labfsm take` writes a lease that is not renewed and lasts `--ttl` seconds. It needs a NATS bus:
+  through a UI server (`--bus http://...`) it is refused.
 
 ## Ownership flows down
 
@@ -95,7 +96,9 @@ $ labfsm manual HV::ch00 off --as alice
 ```
 
 or `await tree.set_manual("HV::ch00", True)`. Like excluding, it obeys ownership: the owner
-of the machine (here alice, through the measurement) switches it. A machine in manual mode **ignores its parent's commands** — they are answered "ignored",
+of the machine (here alice, through the measurement) switches it.
+
+A machine in manual mode **ignores its parent's commands** — they are answered "ignored",
 not refused, so the parent's sequence carries on — but still publishes its state, so the
 parent's rules see it. Commands from users (subject to ownership) still work. Use it when an
 expert drives a device by hand without taking it out of the tree.
@@ -108,7 +111,7 @@ expert drives a device by hand without taking it out of the tree.
 
 ## Who is "the user"?
 
-There is no authentication: a user is a name. In Python it is `Tree(user=...)`, on the
+There is no authentication: a user is a name. In Python it is `Tree.connect(url, user=...)`, on the
 command line `--as` (or `LABFSM_USER`), in the UI the operator field. The default is
 `user@hostname` for programs and `ui@<browser address>` for each browser, so two browsers
 on different PCs are two users. Ownership prevents accidents, not malice — keep the bus on

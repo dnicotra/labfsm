@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Clearer documentation.** The home page starts from a program that runs as it is, the first tutorial step
+  from an empty file. New: a [glossary](https://dnicotra.github.io/labfsm/reference/glossary/), a
+  [table of errors](https://dnicotra.github.io/labfsm/reference/api/#which-error-means-what), a
+  [contributing](https://dnicotra.github.io/labfsm/contributing/) page, marks on what the latest release
+  does not have. The API reference links the names in its descriptions.
 - **A public API for your own interface** (decision D27,
   [guide](https://dnicotra.github.io/labfsm/guides/custom-ui/),
   [reference](https://dnicotra.github.io/labfsm/reference/ui-api/)): `/api/v1`, a WebSocket that

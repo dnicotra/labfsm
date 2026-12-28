@@ -1,23 +1,41 @@
 # Installation
 
-labfsm needs **Python 3.11 or later**. Install it from [PyPI](https://pypi.org/project/labfsm/)
-into a virtual environment:
-
-```console
-$ python -m venv .venv && . .venv/bin/activate
-$ pip install "labfsm[nats,ui]"
-```
-
-The tutorial runs the examples of the repository, which the package does not include.
-Clone it too:
+labfsm needs **Python 3.11 or later**. The tutorial uses the examples in the repository, so clone it, and
+install labfsm from the clone into a virtual environment:
 
 ```console
 $ git clone https://github.com/dnicotra/labfsm.git && cd labfsm
+$ python -m venv .venv && . .venv/bin/activate
+$ pip install -e ".[nats,ui]"
 ```
 
-To try changes not released yet, install from the clone instead (`pip install -e
-".[nats,ui]"`), or straight from GitHub:
-`pip install "labfsm[nats,ui] @ git+https://github.com/dnicotra/labfsm"`.
+On Windows, activate the environment with `.venv\Scripts\activate` instead.
+
+For your own project you don't need the clone. Install the latest release from
+[PyPI](https://pypi.org/project/labfsm/):
+
+```console
+$ pip install "labfsm[nats,ui]"
+```
+
+!!! warning "These pages describe the development version"
+
+    They follow the `main` branch, like the clone above. A feature that the latest release does not have
+    is marked *after 1.0.0*{ .since }, and several examples need one. If something here is missing from
+    your installation, install from the clone, or from GitHub:
+    `pip install "labfsm[nats,ui] @ git+https://github.com/dnicotra/labfsm"`. The
+    [changelog](../changelog.md) lists what changed.
+
+Check that it works:
+
+```console
+$ labfsm --version
+labfsm 1.0.0
+```
+
+(The development version still says 1.0.0.)
+
+## Optional parts
 
 The core has few dependencies (python-statemachine, pydantic, msgpack, typer, PyYAML). The
 rest is optional:
@@ -26,17 +44,10 @@ rest is optional:
 |---|---|---|
 | `nats` | the NATS transport ([nats-py](https://github.com/nats-io/nats.py)) | running machines in several processes or on several PCs |
 | `ui` | the web UI (FastAPI, uvicorn, Jinja2) | `labfsm run --ui` |
-| `client` | `Tree.connect("http://...")`: Python programs and `labfsm` commands through a UI server | a client PC without NATS |
+| `client` *after 1.0.0*{ .since } | `Tree.connect("http://...")`: Python programs and `labfsm` commands through a UI server | a client PC without NATS |
 | `visa` | PyVISA and pyserial | talking to real instruments |
 | `diagrams` | pydot, for Graphviz output | `labfsm diagram -o out.svg` with Graphviz |
 | `all` | all of the above | |
-
-Check it works:
-
-```console
-$ labfsm --version
-labfsm 1.0.0
-```
 
 ## Run the example lab
 
@@ -94,11 +105,6 @@ with JetStream enabled. It is a single binary:
 
 You won't need it until [step 3](distributed.md) of the tutorial.
 
-## For development
+To work on labfsm itself, see [Contributing](../contributing.md).
 
-```console
-$ pip install uv
-$ uv sync --all-extras --group dev
-$ uv run pytest -n auto --dist worksteal   # in parallel; NATS tests need nats-server
-                                           # on PATH or NATS_SERVER_BIN
-```
+**Next:** [your first machine →](first-machine.md)

@@ -10,7 +10,7 @@ labfsm 1.0.0
 
 All client commands find the bus in `--bus` or the `LABFSM_BUS` environment variable (default
 `nats://127.0.0.1:4222`): a NATS server, or the UI server of a `labfsm run --ui`
-(`http://host:8080`), which also reaches machines on an in-memory bus. If none answers at that address
+(`http://host:8080` *after 1.0.0*{ .since }), which also reaches machines on an in-memory bus. If none answers at that address
 within 5 seconds they exit with status **1** and `error: cannot reach the NATS server at
 URL` (`labfsm run`, instead, waits for its server). Commands that act on machines (`send`,
 `abort`, `set`, `take`, `release`, `exclude`, `include`, `manual`) act as `--as USER` or
@@ -48,7 +48,7 @@ $ labfsm run FILE [--domain D]... [--bus URL] [--ui] [--config deploy.yaml] [opt
 | `--ui-host` | `0.0.0.0` | overview bind address |
 | `--ui-read-only` | off | the overview shows everything but refuses commands, setting writes and ownership changes (the local view is unaffected) |
 | `--ui-origin` | | extra origin whose pages may use the overview and its [API](ui-api.md), e.g. a reverse proxy's `https://lab.example.org` or your own app's `http://localhost:5173` (repeatable); pages from any other site are refused |
-| `--ui-dir` | | directory of [your own site](../guides/custom-ui.md#a-web-page), with an `index.html`, to serve as the home page; implies `--ui`. The built-in pages stay at `/tree` and `/m/<machine>` |
+| `--ui-dir` *after 1.0.0*{ .since } | | directory of [your own site](../guides/custom-ui.md#a-web-page), with an `index.html`, to serve as the home page; implies `--ui`. The built-in pages stay at `/tree` and `/m/<machine>` |
 | `--local-port` | ui-port + 1 | local expert view port (always on 127.0.0.1) |
 | `--panels` | `panels/` next to FILE, if it exists | directory of HTML panels |
 | `--prometheus` | | serve Prometheus metrics on this port |
@@ -60,6 +60,8 @@ commands are interrupted and each machine's `fsm_shutdown()` hook is called (up 
 all) before the process exits.
 
 ## `labfsm ui`
+
+*after 1.0.0*{ .since }
 
 Serve the web UI and its [API](ui-api.md) without hosting machines.
 
@@ -116,6 +118,8 @@ abbreviated (`<list 1000x1000>`). Events marked `.interrupts()` are listed as
 `ramp_down (interrupts)`.
 
 ## `labfsm why`
+
+*after 1.0.0*{ .since }
 
 Why an event happens or does not, as the machine itself sees it now.
 
@@ -207,7 +211,8 @@ $ labfsm release LAB::Measurement --as alice [--force]
 LAB::Measurement released
 ```
 
-A lease from `take` is **not renewed**: it lasts `--ttl` seconds unless released. `--force`
+`take` needs a NATS bus: through a UI server (`--bus http://...`) it is refused, since such a server gives
+no leases of a fixed length. A lease from `take` is **not renewed**: it lasts `--ttl` seconds unless released. `--force`
 takes (or releases) a machine somebody else owns; it is logged. See
 [Ownership](../guides/ownership.md).
 

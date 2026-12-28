@@ -18,44 +18,27 @@ class, run it on whichever PC the instrument is plugged into, and coordinate the
 higher-level machines — in the style of CERN's SMI++: **commands go down, states go up,
 and rules react to what the children are doing.**
 
-```python
-from statemachine import State
-from labfsm import Child, DistributedStateMachine, Monitored, Setting
+Here is a complete program: a power supply that protects itself, and a measurement that switches it on
+and notices when it trips.
 
-class PowerSupply(DistributedStateMachine, domain="PSU"):
-    off = State(initial=True); on = State(); fault = State()
-
-    switch_on  = off.to(on)
-    switch_off = on.to(off)
-    reset      = fault.to(off)
-
-    current = Monitored(float, unit="A", every=1.0)          # polled from read_current()
-    v_set   = Setting(float, unit="V", range=(0, 30))         # written by write_v_set()
-
-    trip = on.to(fault).when(current.above(2.0))             # fires by itself
-
-    def read_current(self) -> float:
-        return float(self.dev.query("MEAS:CURR?"))           # blocking is fine
-
-    def write_v_set(self, value: float) -> None:
-        self.dev.write(f"VOLT {value}")
-
-
-class Measurement(DistributedStateMachine, domain="LAB"):
-    idle = State(initial=True); ready = State(); error = State()
-    psu = Child("PSU::PowerSupply")                          # may run on another PC
-
-    configure = idle.to(ready)
-    recover   = error.to(idle)
-    to_error  = ready.to(error).when(psu.is_("fault") | psu.is_dead())
-
-    async def on_configure(self):
-        await self.psu.params.v_set.set(12.0)                # commands go down...
-        await self.psu.send("switch_on")                     # ...states come back up
+```python title="quickstart.py"
+--8<-- "examples/quickstart/quickstart.py"
 ```
 
-The same code runs **in one process** while you develop and test it, and **across PCs** over
-[NATS](https://nats.io) when you deploy it. Nothing in it mentions the network.
+Nothing in it needs hardware or a server, so you can run it now:
+
+```console
+$ pip install labfsm
+$ python quickstart.py
+configure -> ready | supply: on
+supply: fault -> measurement: error
+```
+
+At 25 V the supply draws more than 2 A. Its `trip` rule moves it to `fault`, and the measurement's
+`to_error` rule reacts to that. Nobody sent either of them a command.
+
+The two classes run unchanged **in one process**, as here, or **on two PCs** that talk through a
+[NATS](https://nats.io) server. Nothing in them mentions the network.
 
 <div class="grid cards" markdown>
 
@@ -63,7 +46,7 @@ The same code runs **in one process** while you develop and test it, and **acros
 
     ---
 
-    Install it, write a first machine, connect machines, spread them over processes.
+    Install it, then learn it in four steps, from an empty file to a distributed lab.
 
     [:octicons-arrow-right-24: Tutorial](getting-started/index.md)
 
@@ -83,11 +66,19 @@ The same code runs **in one process** while you develop and test it, and **acros
 
     [:octicons-arrow-right-24: Examples](examples/index.md)
 
+-   :material-hammer-wrench: **Do something specific**
+
+    ---
+
+    Wrap an instrument, write a rule, build a panel, test, deploy, find out what is wrong.
+
+    [:octicons-arrow-right-24: Guides](guides/index.md)
+
 -   :material-console: **Look things up**
 
     ---
 
-    The command line, configuration files, the Python API, the wire protocol.
+    The command line, configuration files, the Python and UI APIs, every term in a glossary.
 
     [:octicons-arrow-right-24: Reference](reference/index.md)
 
@@ -118,9 +109,8 @@ as guards, and never fire on stale information.
 :material-gauge: **Parameters**
 { .card }
 
-`Monitored` values polled from your driver, one by one or several per call, `Setting`s
-validated before they reach it,
-with units, limits, quality and live trends.
+`Monitored` values polled from your driver and `Setting`s validated before they reach it, with units,
+limits, quality and live trends.
 
 :material-lan-disconnect: **Robust distribution**
 { .card }
@@ -138,7 +128,7 @@ Take and release machines, ownership flowing down the tree, excluding a child, m
 { .card }
 
 Generated panels for every machine, per-machine layouts, and hand-drawn HTML synoptics with
-hot reload. No JavaScript build step.
+hot reload. Or bring [your own interface](guides/custom-ui.md), in any language.
 
 :material-console-line: **Command line**
 { .card }
@@ -160,8 +150,4 @@ of instruments on a few PCs, run by the people who also write the analysis code.
 deliberately small: no historian, no alarm system, no free-standing datapoints, no
 authentication. If you need those, you probably need [Tango or EPICS](why-not-tango-epics.md).
 
-```console
-$ pip install "labfsm[nats,ui]"
-$ git clone https://github.com/dnicotra/labfsm.git && cd labfsm      # for the examples
-$ labfsm run examples/lab/lab.py --ui                               # open http://localhost:8080
-```
+Still here? [Install labfsm](getting-started/installation.md) and run the lab in the picture.

@@ -89,6 +89,8 @@ plugins:
         python:
           paths: [src]
           options:
+            extensions:
+              - tools/griffe_roles.py      # docstring roles become links
             docstring_style: google
             show_source: false
             show_root_heading: true
@@ -114,35 +116,42 @@ nav:
   - Concepts: concepts.md
   - Guides:
       - guides/index.md
-      - Wrapping instruments: guides/instruments.md
-      - Wrapping software: guides/software.md
-      - Rules and interlocks: guides/rules.md
-      - Long commands and interruption: guides/commands.md
-      - Event arguments: guides/arguments.md
-      - Parameters: guides/parameters.md
-      - Ownership and partitioning: guides/ownership.md
-      - Panels and synoptics: guides/panels.md
-      - Your own interface: guides/custom-ui.md
-      - Integrating a DAQ: guides/daq.md
-      - Testing: guides/testing.md
-      - Deployment: guides/deployment.md
-      - Exporting data: guides/exporters.md
-      - Troubleshooting: guides/troubleshooting.md
+      - Write machines:
+          - Wrapping instruments: guides/instruments.md
+          - Wrapping software: guides/software.md
+          - Integrating a DAQ: guides/daq.md
+          - Parameters: guides/parameters.md
+          - Event arguments: guides/arguments.md
+          - Rules and interlocks: guides/rules.md
+          - Long commands and interruption: guides/commands.md
+          - Testing: guides/testing.md
+      - Operate the lab:
+          - Ownership and partitioning: guides/ownership.md
+          - Panels and synoptics: guides/panels.md
+          - Your own interface: guides/custom-ui.md
+      - Run it for real:
+          - Deployment: guides/deployment.md
+          - Exporting data: guides/exporters.md
+          - Troubleshooting: guides/troubleshooting.md
   - Examples:
       - examples/index.md
-      - A heater: examples/hello.md
-      - Vacuum interlock: examples/interlock.md
-      - HV ramp: examples/ramp.md
-      - HV crate: examples/crate.md
-      - Serial instrument: examples/instrument.md
-      - Motorised stage: examples/stage.md
-      - Instruments sharing a line: examples/serial_bus.md
-      - Instrument that streams: examples/stream.md
-      - Device with a web API: examples/webapi.md
-      - Command-line program: examples/program.md
-      - DAQ integration: examples/daq.md
-      - The example lab: examples/lab.md
-      - A user interface from scratch: examples/custom_ui.md
+      - Basics:
+          - A heater: examples/hello.md
+          - Vacuum interlock: examples/interlock.md
+          - HV ramp: examples/ramp.md
+          - HV crate: examples/crate.md
+      - Instruments:
+          - Serial instrument: examples/instrument.md
+          - Motorised stage: examples/stage.md
+          - Instruments sharing a line: examples/serial_bus.md
+          - Instrument that streams: examples/stream.md
+          - Device with a web API: examples/webapi.md
+      - Software:
+          - Command-line program: examples/program.md
+          - DAQ integration: examples/daq.md
+      - Complete setups:
+          - The example lab: examples/lab.md
+          - A user interface from scratch: examples/custom_ui.md
   - Reference:
       - reference/index.md
       - Command line: reference/cli.md
@@ -150,8 +159,10 @@ nav:
       - Python API: reference/api.md
       - UI API: reference/ui-api.md
       - Wire protocol: reference/protocol.md
+      - Glossary: reference/glossary.md
   - About:
       - Why not Tango or EPICS?: why-not-tango-epics.md
+      - Contributing: contributing.md
       - Design decisions: notes/decisions.md
       - python-statemachine notes: notes/statemachine-api.md
       - Changelog: changelog.md

@@ -458,10 +458,10 @@ class DistributedMeta(StateMachineMetaclass):
 class DistributedStateMachine(StateMachine, metaclass=DistributedMeta):
     """A python-statemachine ``StateMachine`` that can be hosted in a distributed tree.
 
-    Class keywords:
-        domain: the domain this machine belongs to (required to host it).
-        name: default instance name (default: the class name). The full name is
-            ``"DOMAIN::name"``.
+    It takes two class keywords, which make up its full name, ``"DOMAIN::name"``:
+
+    * ``domain``: the domain it belongs to (required to host it);
+    * ``name``: its instance name (default: the class name).
 
     Conventions: a :class:`~labfsm.Monitored` ``x`` is read by ``read_x()``, or together
     with others by a method decorated with :func:`~labfsm.reads`; a
