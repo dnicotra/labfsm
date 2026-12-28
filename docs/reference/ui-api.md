@@ -2,8 +2,9 @@
 
 What `labfsm run --ui` offers to programs: everything the built-in pages use, over a
 **WebSocket** and over **HTTP**, as JSON. Any language and any framework will do. The guide
-[Your own interface](../guides/custom-ui.md) has examples. In Python, `Tree.connect("http://...")` and
-`SyncTree` speak it for you.
+[Your own interface](../guides/custom-ui.md) has examples. It is spoken for
+you in Python by `Tree.connect("http://...")` and `SyncTree`, and in JavaScript by
+[`/static/labfsm.js`](../guides/custom-ui.md#the-javascript-client).
 
 Paths start with `/api/v1`. Within version 1, operations, messages and fields may be *added*:
 ignore those you do not know. A change that breaks clients gets a new number.

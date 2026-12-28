@@ -6,37 +6,41 @@ the tools you like: the built-in pages have no privileges, they use the same pub
 | you want | use |
 |---|---|
 | to rearrange or restyle the built-in pages | [panels](panels.md) |
-| a web page or app of your own | the [WebSocket](#a-web-page) |
+| a web page or app of your own | the [JavaScript client](#a-web-page), or the [WebSocket](../reference/ui-api.md#websocket) itself |
 | a script, a cron job, another program | [HTTP](#from-a-script) |
 | a desktop window, a terminal, a dashboard, a notebook in Python | [`Tree` or `SyncTree`](#in-python) |
 
 ## A web page
 
-Every file in the panels directory is served as it is under `/panels/`, so a page of your own
-needs no server. This one uses nothing of labfsm's but the API:
+labfsm serves a small JavaScript module, `/static/labfsm.js`, that speaks the API and shows
+nothing: no elements, no styles. Every file in the panels directory is served as it is under
+`/panels/`, so a page of your own needs no server:
 
 ```html title="panels/mine/index.html"
 <!doctype html>
 <h1 id="state">...</h1>
 <p><span id="temp"></span> °C</p>
 <button id="on">heat</button> <span id="error"></span>
-<script>
+<script type="module">
+  import { connect } from "/static/labfsm.js";
+
   const HEATER = "LAB::Heater";
   const $ = (id) => document.getElementById(id);
-  const ws = new WebSocket(`ws://${location.host}/api/v1/ws`);
-  const request = (msg) => ws.send(JSON.stringify(msg));
+  const fsm = connect();
 
-  ws.onopen = () => request({ op: "watch", machines: [HEATER] });
-  ws.onmessage = (e) => {
-    const m = JSON.parse(e.data);
-    if (m.type === "reply") $("error").textContent = m.ok ? "" : m.error;
-    if (m.state) {
-      $("state").textContent = m.state;
-      $("on").disabled = !m.allowed_events.includes("switch_on");
+  fsm.watch(HEATER, (m) => {
+    $("state").textContent = m.state;
+    $("on").disabled = !m.allowed_events.includes("switch_on");
+    $("temp").textContent = m.params.temperature.value;
+  });
+  $("on").onclick = async () => {
+    try {
+      await fsm.send(HEATER, "switch_on");
+      $("error").textContent = "";
+    } catch (e) {
+      $("error").textContent = `${e.type}: ${e.message}`;
     }
-    if (m.params?.temperature) $("temp").textContent = m.params.temperature.value;
   };
-  $("on").onclick = () => request({ op: "send", id: 1, machine: HEATER, event: "switch_on" });
 </script>
 ```
 
@@ -44,15 +48,73 @@ needs no server. This one uses nothing of labfsm's but the API:
 $ labfsm run examples/hello/heater.py --ui --panels panels
 ```
 
-Open <http://localhost:8080/panels/mine/index.html>. All operations and messages are in the
-[reference](../reference/ui-api.md).
+Open <http://localhost:8080/panels/mine/index.html>.
 
-**An app with its own server**, such as React or Vue in development, has another address, and
-labfsm refuses pages from elsewhere unless you name them:
+### The JavaScript client
+
+`connect({ url, user })` returns a client that reconnects by itself. Without `url` it goes to the
+server the module was loaded from.
+
+| | |
+|---|---|
+| `watch(name, fn)` | calls `fn(machine)` now and at every change; `"*"` for all machines. Returns a function that ends it |
+| `send(machine, event, args)` | sends an event; resolves to the new state |
+| `set(machine, param, value)` | writes a setting; resolves to the accepted value |
+| `get(machine, param)` | one parameter, whole even if it is large |
+| `control`, `take`, `release`, `why`, `log`, `names`, `setUser` | the other [operations](../reference/ui-api.md#operations) |
+| `on("open" \| "close", fn)` | the connection came or went; `connected` says which |
+| `machines`, `user`, `readOnly` | the machines watched, by name; your name; whether commands are refused |
+
+A machine is the object described in the [reference](../reference/ui-api.md#a-machine). It is a new
+object after every change, which suits React and similar libraries. A refused request rejects with an
+error whose `type` is `NotOwner`, `TransitionNotAllowed`... While the connection is lost, machines
+keep their last state, and requests are refused with `NotConnected` rather than sent later: show
+that with `on("close", ...)`.
+
+### Some of labfsm's elements
+
+The [`<sm-*>` elements](panels.md#the-elements) are a separate module on top of that client. Take
+those you like into your page:
+
+```html
+<link rel="stylesheet" href="/static/fsm.css">
+<script type="module" src="/static/elements.js"></script>
+
+<sm-value param="LAB::Heater.temperature"></sm-value>
+<sm-trend params="LAB::Heater.temperature" span="10m"></sm-trend>
+```
+
+And make more, in your page or in a panel. `SmElement` ends what it watches when the element is
+removed:
+
+```html
+<script type="module">
+  import { SmElement } from "/static/elements.js";
+
+  customElements.define("my-lamp", class extends SmElement {
+    setup() {
+      this.watch(this.getAttribute("machine"), (m) => {
+        this.textContent = m.state === "heating" ? "🔴" : "⚪";
+      });
+    }
+  });
+</script>
+<my-lamp machine="LAB::Heater"></my-lamp>
+```
+
+`elements.js` also exports the connection its elements share, `fsm`.
+
+### An app with its own server
+
+An app in development, with React or Vue for example, has another address. labfsm refuses pages from
+elsewhere unless you name them:
 
 ```console
 $ labfsm run lab.py --ui --ui-origin http://localhost:5173
 ```
+
+Then import `http://labpc:8080/static/labfsm.js`, or copy the file into your project and give the
+address: `connect({ url: "http://labpc:8080" })`.
 
 ## From a script
 

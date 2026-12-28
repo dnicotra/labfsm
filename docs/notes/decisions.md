@@ -439,3 +439,17 @@ would redo what the server has done.
   they stay, as they do when a browser is closed.
 - `SyncTree` runs a tree in a thread, for toolkits without `asyncio`. It works with every kind of tree.
 - No adapter for a particular toolkit: the guide has examples instead.
+
+## D29 — the JavaScript client shows nothing
+
+`fsm.js` was the connection, the elements and the built-in pages in one script: a page could not have
+the first without the rest. It is now three ES modules, each using only what the one before exports:
+`labfsm.js` (the API, no document), `elements.js` (the `<sm-*>` elements and the connection they
+share) and `pages.js` (operator field, hot reload, marks for a lost connection). There is still no
+build step.
+
+- A module connects to the server it was loaded from, so a page of another site needs only the
+  address of the script.
+- Requests made after the connection was lost are refused. They used to wait for the next one, and a
+  command carried out long after the click is a hazard. Those made while a page loads still wait.
+- `/static` is served with `Cache-Control: no-cache`: a new module must not meet an old one.
